@@ -745,7 +745,11 @@ class Race final:public TrackScreen {
             const auto rn=scene->section(course::kSlotRunway);
             mixer->set_course(scene->section(course::kSlotSound),std::make_shared<const course::Runway>(scene->road()),
                 tt::race::wheel_sounds(gt3r::rd32(rn,0x94),gt3r::rd32(rn,0x98)));
-            const auto kind=tt::race::music_kind(offer,db->events);
+            auto kind=tt::race::music_kind(offer,db->events);
+            const bool competitive=offer.mode==tt::game::Mode::Single || offer.mode==tt::game::Mode::Duel ||
+                offer.mode==tt::game::Mode::Battle || offer.mode==tt::game::Mode::Championship;
+            if(race->rules.motogp_grid && race->rules.standing && !playback && competitive)
+                kind=gt4r::audio::RaceMusic::Race;
             system->menu().stop_music();
             mixer->begin_run(kind,int(opening.type),playback!=nullptr,offer.demo && !playback);
             sound=std::move(mixer);
@@ -1879,10 +1883,14 @@ public:
             dt*=playback->speed();
         }
         accumulated+=dt*60;
-        while(!shutting && playing() && accumulated>=1) {
+        const bool limited=race->rules.motogp_grid && race->field.bikes.size()>4 && !playback;
+        int steps=0;
+        while(!shutting && playing() && accumulated>=1 && (!limited || steps<3)) {
             accumulated-=1;
+            ++steps;
             step(app);
         }
+        if(limited && accumulated>1) accumulated=1;
         RaceTimer timer{gt3r::hitch::work.feedback_ms};
         // Several ticks can contribute to one frame. Keep each rider's
         // impact peak and stop them independently in a split finish.

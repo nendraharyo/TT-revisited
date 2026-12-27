@@ -391,7 +391,8 @@ void Session::place_rider(size_t i) {
     const auto& bike=field.bikes.at(i);
     // RaceSplitBattle::vf85 returns 1 (33EF98), vs RaceBase's 0.
     // 33AB04 passes it to 36A428 -> 343D40, writing J+3B28.
-    seat.reduced=(rules.players==2 && !rules.online) || rules.tandem;
+    seat.reduced=(rules.players==2 && !rules.online) || rules.tandem ||
+        (rules.motogp_grid && mounts.size()>6 && i>=size_t(std::max(1,rules.players)));
     seat.riding.tandem=rules.tandem;
     seat.riding.form=bike.start.form;
     seat.riding.height=model.height;

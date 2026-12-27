@@ -9,6 +9,25 @@ namespace tt::game {
 using render::Vec3;
 using gt3r::race::SceneryFade;
 
+// Heavy per-bike work (IK, lamps, glare, occluders) follows the nearest
+// riders to this camera. Keep the followed seat even when it is parked
+// outside that group, and keep the vanilla order when the field is small.
+static std::vector<size_t> nearest_riders(std::span<const std::unique_ptr<BikeVisual>> riders,
+                                          const Vec3& eye,size_t count,int keep=-1) {
+    std::vector<size_t> order(riders.size());
+    for(size_t i=0;i<order.size();++i)order[i]=i;
+    if(order.size()<=count)return order;
+    auto distance=[&](size_t i) {
+        const auto& m=riders[i]->body_matrix;
+        const float dx=m.at(0,3)-eye.x,dy=m.at(1,3)-eye.y,dz=m.at(2,3)-eye.z;
+        return dx*dx+dy*dy+dz*dz;
+    };
+    std::stable_sort(order.begin(),order.end(),[&](size_t a,size_t b){return distance(a)<distance(b);});
+    order.resize(count);
+    if(keep>=0 && std::find(order.begin(),order.end(),size_t(keep))==order.end())order.back()=size_t(keep);
+    return order;
+}
+
 TrackView::TrackView(gt4r::App& app,CourseScene& scene,const std::string& name):course(scene) {
     using namespace gt4r::course;
     const auto env=course.section(kSlotEnv),flare=course.section(kSlotFlareShape);
@@ -141,15 +160,16 @@ void TrackView::lighting(render::DrawOptions& o,const ViewPose& pose,
         c.focus_pos=focus;
         c.has_focus_pos=true;
     }
-    c.car_shade_count=int(std::min<size_t>(riders.size(),6));
+    const auto near=nearest_riders(riders,pose.eye,8,hidden);
+    c.car_shade_count=int(std::min<size_t>(near.size(),6));
     for(int i=0;i<c.car_shade_count;++i) {
-        const auto& bike=*riders[i];
+        const auto& bike=*riders[near[i]];
         for(int k=0;k<3;++k)c.car_shade[i][k]=bike.body_matrix.at(k,3);
         c.car_shade[i][3]=std::clamp(bike.lighting.shadow,0.f,1.f);
     }
     if(!c.tier3 || !c.dyn_lights)return;
     lights.clear();
-    for(size_t i=0;i<riders.size();++i)beams(*riders[i],int(i)==hidden,c.night_course,c.rt_mode>0);
+    for(size_t i:near)beams(*riders[i],int(i)==hidden,c.night_course,c.rt_mode>0);
     if(!world_ready) {
         lamps.collect_world_lamps(world_lamps);
         world_ready=true;
@@ -167,7 +187,8 @@ void TrackView::glare(render::DrawOptions& options,int player,SDL_FRect rect,con
     overlay.rect=rect;
     blocks.clear();
     lit.clear();
-    for(size_t i=0;i<riders.size();++i)if(int(i)!=hidden) {
+    const auto near=nearest_riders(riders,pose.eye,8);
+    for(size_t i:near)if(int(i)!=hidden) {
         const auto& bike=*riders[i];
         if(!bike.occluder.empty())blocks.emplace_back(&bike.occluder,render::affine_inverse(bike.body_matrix));
         if(options.cinema.tier3 || !bikes.active() || !bike.lit)continue;

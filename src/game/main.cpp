@@ -10,7 +10,57 @@
 #include <string_view>
 #include <vector>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
+// Last-resort crash log for the Windows build: ttr_crash.log next to ttr.exe.
+static LONG WINAPI ttr_crash_filter(EXCEPTION_POINTERS* pointers) {
+    wchar_t exe[MAX_PATH] = {};
+    if (!GetModuleFileNameW(nullptr, exe, MAX_PATH)) return EXCEPTION_EXECUTE_HANDLER;
+    wchar_t log[MAX_PATH + 16] = {};
+    wcscpy(log, exe);
+    wchar_t* slash = wcsrchr(log, L'\\');
+    if (slash) slash[1] = 0; else log[0] = 0;
+    wcscat(log, L"ttr_crash.log");
+    FILE* file = _wfopen(log, L"a");
+    if (!file) return EXCEPTION_EXECUTE_HANDLER;
+
+    SYSTEMTIME now = {};
+    GetLocalTime(&now);
+    const EXCEPTION_RECORD* rec = pointers ? pointers->ExceptionRecord : nullptr;
+    const void* address = rec ? rec->ExceptionAddress : nullptr;
+    char module[1024] = "?";
+    unsigned long long base = 0;
+    HMODULE image = nullptr;
+    if (address && GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+            GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(address), &image) && image) {
+        wchar_t wide[MAX_PATH] = {};
+        if (GetModuleFileNameW(image, wide, MAX_PATH))
+            WideCharToMultiByte(CP_UTF8, 0, wide, -1, module, sizeof(module), nullptr, nullptr);
+        base = reinterpret_cast<unsigned long long>(image);
+    }
+    const unsigned long long at = reinterpret_cast<unsigned long long>(address);
+    std::fprintf(file, "time=%04u-%02u-%02u %02u:%02u:%02u.%03u\n",
+        now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond, now.wMilliseconds);
+    std::fprintf(file, "exception=0x%08lx address=0x%016llx\n",
+        rec ? static_cast<unsigned long>(rec->ExceptionCode) : 0ul, at);
+    if (rec && rec->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && rec->NumberParameters >= 2)
+        std::fprintf(file, "access=%s address=0x%016llx\n",
+            rec->ExceptionInformation[0] == 0 ? "read" : rec->ExceptionInformation[0] == 1 ? "write" : "execute",
+            static_cast<unsigned long long>(rec->ExceptionInformation[1]));
+    std::fprintf(file, "module=%s base=0x%016llx offset=0x%llx\n",
+        module, base, at >= base ? at - base : 0ull);
+    std::fflush(file);
+    std::fclose(file);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+#endif
+
 SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
+#ifdef _WIN32
+    SetUnhandledExceptionFilter(ttr_crash_filter);
+#endif
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         if (arg == "--help" || arg == "-h" || arg == "--version") {
