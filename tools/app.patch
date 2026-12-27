@@ -890,6 +890,24 @@
                      sub ? kNames[page_] : "Back");
          UiRect area = gt3r::menu_body(ui);
          if (!sub) {
+@@ -328,7 +330,7 @@
+             using gt3r::platform::Aspect;
+             static constexpr Aspect kShapes[] = {Aspect::Fill, Aspect::Wide, Aspect::Classic};
+             const size_t at = v.aspect == Aspect::Wide ? 1 : v.aspect == Aspect::Classic ? 2 : 0;
+-            rows_.choice("Aspect ratio", {"Fill the screen", "16:9", "4:3"}, at, [set](size_t i) { set([&](auto& n) { n.aspect = kShapes[std::min<size_t>(i, 2)]; }); });
++            rows_.choice("Aspect ratio", {"Fill the screen", "16:9", "4:3"}, at, [set](size_t i) { set([&](auto& n) { n.aspect = i == 1 ? Aspect::Wide : i == 2 ? Aspect::Classic : Aspect::Fill; }); });
+             // (Side by side needs a picture of 16:9 or wider: at 4:3 the halves are one above the other.)
+             PageRow& r = rows_.choice("Two-player split", {"Top and bottom", "Side by side"}, v.split_side_by_side,
+                                       [set](size_t i) { set([&](auto& n) { n.split_side_by_side = i == 1; }); });
+@@ -341,7 +343,7 @@
+             const size_t at = v.stretch_16_9 == Stretch::On ? 1 : v.stretch_16_9 == Stretch::Off ? 2 : 0;
+             // (Automatic: on while an enabled mod has pictures drawn narrow for a TV that stretches the console's picture)
+             const std::string automatic = app.stretches_16_9() && v.stretch_16_9 == Stretch::Automatic ? "Automatic, on for your mods" : "Automatic";
+-            rows_.choice("Stretch images to 16:9", {automatic, "On", "Off"}, at, [set](size_t i) { set([&](auto& n) { n.stretch_16_9 = kWays[std::min<size_t>(i, 2)]; }); });
++            rows_.choice("Stretch images to 16:9", {automatic, "On", "Off"}, at, [set](size_t i) { set([&](auto& n) { n.stretch_16_9 = i == 1 ? Stretch::On : i == 2 ? Stretch::Off : Stretch::Automatic; }); });
+         }
+         rows_.choice("VSync", {"Lowest input delay", "No tearing"}, v.vsync, [set](size_t i) { set([&](auto& n) { n.vsync = i == 1; }); });
+         auto rates = frame_rates_.choices(app.window(), v.frame_rate_target);
 @@ -368,12 +370,9 @@
          // and the 3D resolution, measured in a copy of the game.
          if (gt3r::platform::device_test_available()) {
