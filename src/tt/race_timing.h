@@ -7,6 +7,7 @@
 #include <string>
 
 namespace tt::timing {
+constexpr int kMaxEntries = 24;
 using motion::Record;
 using motion::F;
 using gt3r::u32;
@@ -136,7 +137,7 @@ struct Pace {
     std::array<F,11> values() const;
 };
 struct Scales {
-    std::array<F,6> factor{};
+    std::array<F,kMaxEntries> factor{};
     int player=-1,anchor=-1;
     F carry{1.f};
 };
@@ -145,8 +146,8 @@ struct Field {
     int count;
     F length;
     bool finish_first,rolling;
-    std::array<int,6> order;
-    std::array<Rider,6> riders;
+    std::array<int,kMaxEntries> order;
+    std::array<Rider,kMaxEntries> riders;
     Gap gap(int a,int b) const;
     int compare(int a,int b) const;
     void rank();
@@ -203,15 +204,15 @@ struct SectorTime {
 };
 struct Split {
     int lap=-1,count=0,frozen=0;
-    std::array<u32,6> time{no_time,no_time,no_time,no_time,no_time,no_time};
+    std::array<u32,kMaxEntries> time=[] { std::array<u32,kMaxEntries> a{}; a.fill(no_time); return a; }();
     // 2FB768 never initializes the unused IDs. A shorter time
     // inserted earlier on the same tick can expose such a byte.
     static constexpr u8 unused=0xff;
-    std::array<u8,6> slot{unused,unused,unused,unused,unused,unused};
+    std::array<u8,kMaxEntries> slot=[] { std::array<u8,kMaxEntries> a{}; a.fill(unused); return a; }();
     int record(int rider,int index,u32 ms,u32& last,SectorTime& sector);
     struct Differences {
         struct Event {int rider,ms;};
-        std::array<Event,6> events{};
+        std::array<Event,kMaxEntries> events{};
         int count=0;
     };
     Differences post(std::span<const int> places);

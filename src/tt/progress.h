@@ -1,5 +1,6 @@
 #pragma once
 #include "tt/events.h"
+#include "tt/race_timing.h"
 #include "gt4r/menu/game.h"
 #include "tt/rider_pose.h"
 #include <ctime>
@@ -75,7 +76,7 @@ struct Championship {
     std::vector<int> paints;
     // Live 3495C8 grid only. 112130 rebuilds opponents without
     // temporary numbers and 111E50 takes the player from the garage.
-    std::array<int,4> plates{-1,-1,-1,-1};
+    std::array<int,tt::timing::kMaxEntries> plates=[] { std::array<int,tt::timing::kMaxEntries> a{}; a.fill(-1); return a; }();
     int overall() const;
     int plate_place() const;
     static int points_for(int place);

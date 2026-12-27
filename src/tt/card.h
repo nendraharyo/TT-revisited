@@ -1,5 +1,6 @@
 #pragma once
 #include "tt/menu_api.h"
+#include "tt/race_timing.h"
 #include <functional>
 
 namespace tt::tour {
@@ -27,7 +28,7 @@ public:
     void checkpoint(); // transition or result, subject to Auto Save
     void collect();
     void begin(const std::string& series,const List& riders,std::vector<int> paints,
-               std::array<int,4> plates={-1,-1,-1,-1});
+               std::array<int,tt::timing::kMaxEntries> plates=[] { std::array<int,tt::timing::kMaxEntries> a{}; a.fill(-1); return a; }());
     void keep_in_memory() {keep_once=true;}
     void start_event();
     void close_visit(Distance last={},bool retire=false);

@@ -1,0 +1,40 @@
+diff --git a/collide.h b/collide.h
+index 12daccb1..041cb610 100644
+--- a/collide.h
++++ b/collide.h
+@@ -24,7 +24,7 @@ namespace gt4r::sim::collide {
+ 
+ using gt3r::ee::F;
+ 
+-constexpr int kMaxBodies = 6; // the pair tables' size (+0x4AC / +0x4C4)
++constexpr int kMaxBodies = 24; // the pair tables' size (+0x4AC / +0x4C4)
+ 
+ // The road's walls as the step reads them (the road's +0x84 point records, +0x8C index lists, each triangle's +0x08
+ // word: its list's start in the low 24 bits, its length in the high 8).
+diff --git a/rules_near.h b/rules_near.h
+index 67f8afe9..a51f2924 100644
+--- a/rules_near.h
++++ b/rules_near.h
+@@ -62,7 +62,7 @@ template <class X, class V> void near_fields(X& x, V&& v) {
+ // (0x3F4080 / 0x3F40A8: the low four bits along, the high four across; 0 not near). The race's pass-by states
+ // (0x4146E8) read both.
+ struct NearPairs {
+-    static constexpr int kCars = 6;
++    static constexpr int kCars = 24;
+     std::array<std::array<F, kCars>, kCars> slip{};
+     std::array<std::array<u8, kCars>, kCars> code{};
+ };
+diff --git a/rules_phases.h b/rules_phases.h
+index e81c3bef..6807e4bc 100644
+--- a/rules_phases.h
++++ b/rules_phases.h
+@@ -135,7 +135,8 @@ bool all_soft(const ex::Car& c, const WheelLayout& l, const std::array<u32, 32>&
+ // The race's pass-by states (conductor + 0xCD7C, kept by 0x4146E8 after the per-car phases) and the gap matrices the race's
+ // order keeps (conductor + 0xCCC8 laps, signed bytes, and + 0xCCEC gaps along the course, per pair of cars i, j).
+ struct PassBy {
+-    static constexpr int kCars = 6;
++    // [mod] kMaxBodies moved to 24; keep this table the same width.
++    static constexpr int kCars = 24;
+     std::array<std::array<u8, kCars>, kCars> state{}; // + 0x4C + 6 i + j: 2 and 3 a car passing (§)
+     std::array<std::array<s8, kCars>, kCars> laps{};
+     std::array<std::array<F, kCars>, kCars> gap{};

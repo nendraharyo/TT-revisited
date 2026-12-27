@@ -96,6 +96,8 @@ function(tt_component folder patch)
     endforeach()
     set(tt_core "${tt_core}" PARENT_SCOPE)
 endfunction()
+# [mod] Widen collision/traffic/pass-by tables from 6 to 24 entrants.
+tt_component(sim capacity collide.h rules_near.h rules_phases.h)
 tt_component(menu tooltip runtime.h game.h)
 tt_component(input input key_config.h key_config.cpp player_controls.h player_controls.cpp race_input.cpp race_feedback.h race_feedback.cpp)
 tt_component(audio audio car_sound.h car_sound.cpp course_sound.h course_sound.cpp race_sound.h race_sound.cpp

@@ -590,6 +590,35 @@ class Race final:public TrackScreen {
         auto& gpu=*app.gpu();
         auto& vfs=*app.vfs();
         auto rules=offer.rules(db->events);
+        const auto& cfg=app.config();
+        const bool has_mod=cfg.find("mod")!=nullptr;
+        auto mod_bool=[&](const char* key,bool fallback) {
+            const auto v=cfg.get("mod",key);
+            return v?gt3r::to_lower(*v)=="on"||*v=="1"||gt3r::to_lower(*v)=="true":fallback;
+        };
+        auto mod_int=[&](const char* key,int fallback,int lo,int hi) {
+            const auto v=cfg.get("mod",key);
+            if(!v)return fallback;
+            char* end=nullptr;
+            const long n=std::strtol(v->c_str(),&end,10);
+            return end!=v->c_str()?std::clamp(int(n),lo,hi):fallback;
+        };
+        auto mod_float=[&](const char* key,float fallback) {
+            const auto v=cfg.get("mod",key);
+            if(!v)return fallback;
+            char* end=nullptr;
+            const float n=std::strtof(v->c_str(),&end);
+            return end!=v->c_str()?n:fallback;
+        };
+        if(has_mod) {
+            rules.grid_size=mod_int("grid_size",20,2,24);
+            rules.motogp_grid=mod_bool("motogp_grid",true);
+            rules.pole_on_left=mod_bool("pole_on_left",true);
+            rules.row_spacing=mod_float("row_spacing",9.f);
+            rules.slot_stagger=mod_float("slot_stagger",2.f);
+        }
+        const bool race_mod=has_mod && !rules.disqualify && !rules.exercise() &&
+            (!rules.trial || rules.practice) && !offer.online && !offer.split() && !offer.photo;
         if(offer.online)offer.online->prepare(rules);
         const auto base="crs/"+offer.track;
         riders.clear();
@@ -612,11 +641,12 @@ class Race final:public TrackScreen {
             if(int(list.size())>=rules.players)b.start.manual=manual;
             Outfit gear=offer.gear;
             if(!list.empty()) {
-                if(!offer.online && offer.rider_gear.at(list.size()-1))gear=*offer.rider_gear.at(list.size()-1);
+                const size_t next=list.size()-1;
+                if(!offer.online && next<offer.rider_gear.size() && offer.rider_gear[next])gear=*offer.rider_gear[next];
                 else {
                     gear={};
                     static constexpr const char* suits[]{"pdi_0007","pdi_0008","pdi_0009","pdi_0010","pdi_0011","pdi_0012"};
-                    gear.suit=suits[list.size()];
+                    gear.suit=suits[list.size()%std::size(suits)];
                 }
             }
             b.start.form=gear.form;
@@ -639,9 +669,29 @@ class Race final:public TrackScreen {
                 }
                 for(const auto& model:offer.grid)if(list.size()<4)add(model,false);
             }
+            if(race_mod && list.size()<size_t(rules.grid_size)) {
+                const auto target=size_t(rules.grid_size);
+                std::vector<std::string> pool;
+                if(!offer.event.empty()) {
+                    const auto& ev=db->events.event(offer.event);
+                    for(const auto& row:ev.grid)pool.push_back(row.car);
+                }
+                if(pool.empty()) {
+                    for(auto i:db->opponents(db->bike(offer.model),int(target)))
+                        pool.push_back(db->bikes[i].model);
+                }
+                for(size_t k=0;list.size()<target && !pool.empty();++k)
+                    add(pool[k%pool.size()],false);
+            }
         }
-        if(!offer.event.empty() && int(list.size())!=db->events.event(offer.event).data.grid)
-            throw FormatError("Incorrect number of riders for this race");
+        if(!offer.event.empty()) {
+            const int required=db->events.event(offer.event).data.grid;
+            if(race_mod) {
+                if(required<2 || int(list.size())<required || int(list.size())>tt::race::kMaxField)
+                    throw FormatError("Incorrect number of riders for this race");
+            } else if(int(list.size())!=required)
+                throw FormatError("Incorrect number of riders for this race");
+        }
         race->seats(std::move(mounts),fall::recovery_clip(required(vfs,"pit/getupTEST")));
     }
     void start(App& app) {

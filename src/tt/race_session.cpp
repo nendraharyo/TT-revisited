@@ -46,7 +46,8 @@ void Rules::competition(ByteSpan row) {
     if(row.size()<0x94)throw FormatError("Short TT event settings");
     limit_minutes=gt3r::rd16(row,0x18);
     entry_kmh[0]=row[0x42];
-    for(size_t i=1;i<entry_kmh.size();++i)entry_kmh[i]=row[0x7f+i];
+    const auto kmh_slots=std::min<size_t>(4,entry_kmh.size()-1);
+    for(size_t i=1;i<=kmh_slots;++i)entry_kmh[i]=row[0x7f+i];
     // 305B24 truncates the player distance to a signed halfword.
     // 2E92B0 uses explicit rolling positions ahead of the course
     // settings. A zero rival speed inherits +42 at 2F1428.
@@ -55,7 +56,7 @@ void Rules::competition(ByteSpan row) {
         entry_start=true;
         approach=-distance;
         speed_kmh=entry_kmh[0];
-        for(size_t i=1;i<position.size();++i)
+        for(size_t i=1;i<std::min<size_t>(4,position.size());++i)
             position[i]=float(gt3r::read_le<gt3r::s16>(row,0x2c+2*i));
     }
     // 305930..3059EC. Front, rear, throttle, brake, corner and
@@ -183,7 +184,7 @@ Rules Rules::from_event(const tour::Event& event,unsigned flags) {
     r.approach=event.approach;
     r.hold_steps=r.judge.time_limit*60;
     if(r.pursuit()) {
-        for(size_t i=1;i<r.position.size();++i)
+        for(size_t i=1;i<std::min<size_t>(4,r.position.size());++i)
             r.position[i]=float(gt3r::read_le<gt3r::s16>(row.bytes,0x2c+2*i));
     }
     return r;
@@ -191,6 +192,13 @@ Rules Rules::from_event(const tour::Event& event,unsigned flags) {
 
 Session::Session(const Runway& runway,ByteSpan section,ByteSpan ad,Rules settings):
     data(AiData::parse(ad)),field(runway),rules(settings) {
+    // [mod] MotoGP standing start overrides the disc's rolling/entry setup.
+    if(rules.motogp_grid && !rules.disqualify && !rules.exercise() && (!rules.trial || rules.practice)) {
+        rules.standing=true;
+        rules.entry_start=false;
+        rules.speed_kmh=0;
+        rules.approach=-1;
+    }
     if(!(runway.length>0) || runway.checkpoints.empty()) throw FormatError("Missing circuit gates");
     field.course(data);
     if(field.lines.resolve(6)<0) throw FormatError("No riding line for this course");
@@ -299,7 +307,7 @@ Start Session::start(size_t i,int& crossings,bool& behind) const {
     // player's. Qualifying can put bikes behind the player.
     const size_t player=rules.places.empty()?n-1:size_t(rules.places[0]);
     float offset=float(int(player)-int(place))*spacing;
-    const size_t grid=rules.online?place:i;
+    const size_t grid=(rules.online || (rules.standing && rules.motogp_grid))?place:i;
     if(rules.players>1 || rules.standing) offset=-float(grid)*4;
     float station=rules.start+offset;
     if(rules.line_start && rules.course_start && rules.disqualify && !rules.standing && rules.approach>0) {
@@ -419,9 +427,58 @@ void Session::move_riders() {
     }
 }
 
+void Session::build_motogp_grid(size_t n) {
+    start_grid.clear();
+    start_grid.reserve(n);
+    if(!n) return;
+    auto center=[&](float s, Vec3& p, Vec3& dir) {
+        field.ground.middle_at(wrap(s),p,dir);
+        gt4r::sim::GroundHit hit;
+        if(field.ground.at_place(p,hit)) p.y=hit.point.y;
+        const float len=std::hypot(dir.x,dir.z);
+        if(len>1e-5f) dir={dir.x/len,0.f,dir.z/len};
+    };
+    // Probe the asphalt at the pole row: keep a 1.2 m margin from each edge.
+    Vec3 pole,dir;
+    center(rules.start-4.5f,pole,dir);
+    const Vec3 right={dir.z,0.f,-dir.x};
+    auto reach=[&](float sign) {
+        float last=0.f;
+        for(float d=0.25f;d<=7.f;d+=0.25f) {
+            Vec3 q={pole.x+right.x*d*sign,pole.y,pole.z+right.z*d*sign};
+            gt4r::sim::GroundHit hit;
+            if(!field.ground.at_place(q,hit)) break;
+            if(hit.normal.y<0.70f || std::fabs(hit.point.y-pole.y)>0.45f) break;
+            last=d;
+        }
+        return last;
+    };
+    const float safe_half=std::max(0.f,std::min(reach(-1.f),reach(1.f))-1.2f);
+    const int per_row=safe_half>=2.1f?3:(safe_half>=0.6f?2:1);
+    const float lane=per_row==3?std::min(2.4f,safe_half):
+                     per_row==2?std::min(2.0f,std::max(0.5f,safe_half)):0.f;
+    for(size_t slot=0;slot<n;++slot) {
+        const size_t row=slot/size_t(per_row);
+        const size_t lane_idx=slot%size_t(per_row);
+        const float station=rules.start-4.5f-float(row)*rules.row_spacing-
+            ((per_row>1 && lane_idx==1)?rules.slot_stagger:0.f);
+        Vec3 mid,d;
+        center(station,mid,d);
+        float off=0.f;
+        if(per_row==3) off=lane_idx==0?-lane:lane_idx==2?lane:0.f;
+        else if(per_row==2) off=lane_idx==0?-lane:lane;
+        if(!rules.pole_on_left) off=-off;
+        Vec3 pos={mid.x+d.z*off,mid.y,mid.z-d.x*off};
+        gt4r::sim::GroundHit hit;
+        if(field.ground.at_place(pos,hit)) pos.y=hit.point.y;
+        // Start::place stores the reverse heading; start() adds pi for the nose.
+        start_grid.push_back({pos,std::atan2(-d.x,-d.z)});
+    }
+}
+
 void Session::begin(bool demo) {
     const auto n=field.bikes.size();
-    if(n<1 || n>size_t(rules.online?kMaxField:4) || rules.players<1 || size_t(rules.players)>n)
+    if(n<1 || n>size_t(kMaxField) || rules.players<1 || size_t(rules.players)>n)
         throw FormatError("Invalid motorcycle field");
     if(rules.online && (!rules.standing || rules.players<2 || rules.disqualify || rules.entry_start || rules.trial))
         throw FormatError("Invalid online race rules");
@@ -430,10 +487,13 @@ void Session::begin(bool demo) {
         auto order=rules.places;
         std::sort(order.begin(),order.end());
         if(order.size()!=n || rules.trial || rules.disqualify ||
-           (!rules.online && (rules.standing || rules.players!=1)))
+           (!rules.online && ((rules.standing && !rules.motogp_grid) || rules.players!=1)))
             throw FormatError("Wrong race for a starting order");
         for(size_t i=0;i<n;++i)if(order[i]!=int(i))throw FormatError("Invalid starting order");
     }
+    if(rules.motogp_grid && rules.standing && !rules.disqualify && !rules.exercise() &&
+       (!rules.trial || rules.practice))
+        build_motogp_grid(n);
     // School reuses this session when moving between the menu and race.
     field.ghost_slot=rules.ghost_wheels();
     exercise_demo=demo && rules.exercise();

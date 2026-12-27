@@ -374,7 +374,7 @@ RideLog::File RideLog::file(const tour::Events& events,bool ghost)const {
     d.set("run","lap",pack(steps.size(),time,best,first,last));
     check(countdown.size()<=kMaxHold);
     if(!countdown.empty())d.set("run","hold",pack(countdown.size()));
-    if(p.plates!=std::array{-1,-1,-1,-1})
+    if(std::any_of(p.plates.begin(),p.plates.end(),[](int v){return v!=-1;}))
         d.set("run","plates",pack(p.plates[0],p.plates[1],p.plates[2],p.plates[3]));
     d.set("run","tune",setup(p.tune));
     if (const auto& a=p.arcade; a!=tour::ArcadeTune{})

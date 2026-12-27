@@ -18,10 +18,10 @@ using gt4r::course::AiData;
 using gt4r::course::Runway;
 using gt4r::course::Vec3;
 
-// The traffic, contact, ranking and timing tables all have six seats.
+// The traffic, contact, ranking and timing tables have kMaxField seats.
 // Disc events, recordings and split battle keep TT's four-entry limit.
 constexpr int kMaxField = gt4r::sim::collide::kMaxBodies;
-static_assert(kMaxField == motion::Pairs::kCars && kMaxField == 6);
+static_assert(kMaxField == motion::Pairs::kCars && kMaxField == timing::kMaxEntries);
 
 // 33C240 calls 375CB8 before 33C2B0 calls the conductor. The tick
 // that decrements M+BC to zero already runs with the wheels released.
@@ -44,6 +44,10 @@ struct Rules {
     void battle(int distance,int boost,int damage);
     int speed_kmh=70; // integer passed to 30BEE0 before the EE unit conversion
     bool standing=false, disqualify=false, challenge=false, strict_judgment=false;
+    // [mod] MotoGP grid settings, filled from config.ini by Race::mount_field.
+    bool motogp_grid=false, pole_on_left=true;
+    int grid_size=0;
+    float row_spacing=9.f, slot_stagger=2.f;
     unsigned active_steering=0;
     std::array<unsigned,2> steering_type{};
     // The local game has two ports. An online grid has up to six
@@ -57,7 +61,7 @@ struct Rules {
     bool school_preview=false; // 114738, M+DC while the lesson runs behind Quick
     bool school_ghost_slot=false;
     bool entry_start=false; // explicit RACE positions suppress the course's rolling-start clock latch
-    std::array<gt3r::u8,4> entry_kmh{};
+    std::array<gt3r::u8,kMaxField> entry_kmh{};
     int practice_entries=2;
     int rolling_ticks=0;
     // Entry -> zero-based starting place. An empty grid uses the
@@ -72,7 +76,7 @@ struct Rules {
     float guide_pace=1; // Generated License School demonstrations only.
     int signs=0, pattern=0, approach=-1, hold_steps=0;
     float box_metres=0;
-    std::array<float,4> position{};
+    std::array<float,kMaxField> position{};
     std::array<u32,3> targets{};
     gt4r::race::LicenseRules judge{};
     // 30FEB8, used by the meter even when the rider is under AI control.
@@ -164,6 +168,7 @@ class Session {
     void rider(size_t i);
     void rejoin(size_t i);
     motion::Start start(size_t i,int& crossings,bool& behind) const;
+    void build_motogp_grid(size_t n);
 public:
     // CourseScene owns the runway during a game. Tests can use RNW4 directly.
     motion::Field field;

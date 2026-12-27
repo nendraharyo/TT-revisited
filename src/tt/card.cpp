@@ -350,7 +350,8 @@ void Card::close_visit(Distance last,bool retire) {
         else if(!p.cup.series.empty()) {
             // Suspending in the current process has the same effect
             // as loading the saved series. Next Race bypasses this.
-            p.cup.plates={p.garage.at(p.cup.riders.front()).at(p.cup.paints.front()).plate,-1,-1,-1};
+            p.cup.plates.fill(-1);
+    p.cup.plates[0]=p.garage.at(p.cup.riders.front()).at(p.cup.paints.front()).plate;
         }
         p.aspec_distance+=last.aspec;
         p.bspec_distance+=last.bspec;
@@ -366,7 +367,7 @@ void Card::close_visit(Distance last,bool retire) {
     g.aspec_distance=profile.aspec_distance;
     g.bspec_distance=profile.bspec_distance;
 }
-void Card::begin(const string& series,const List& riders,std::vector<int> paints,std::array<int,4> plates) {
+void Card::begin(const string& series,const List& riders,std::vector<int> paints,std::array<int,tt::timing::kMaxEntries> plates) {
     auto p=snapshot();
     p.enter(book,series,riders,std::move(paints));
     std::copy(plates.begin()+1,plates.end(),p.cup.plates.begin()+1);

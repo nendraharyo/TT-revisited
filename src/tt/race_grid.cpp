@@ -1,4 +1,5 @@
 #include "tt/race_grid.h"
+#include "tt/race_session.h"
 #include "tt/bike_setup.h"
 #include "gt4r/sim/ai/entrant.h"
 #include <algorithm>
@@ -18,7 +19,7 @@ static std::vector<GridBike> fill_grid(gt4r::db::SpecDb& db,const tour::Event& e
     using gt3r::ee::to_int;
     const auto& pool=event.grid;
     const auto first=grid.size();
-    if(draws<0 || draws>4-int(first) || pool.empty() ||
+    if(draws<0 || draws>kMaxField-int(first) || pool.empty() ||
        (!first && (!draws || event.test() || event.challenge())))
         throw gt3r::FormatError("Invalid TT starting grid for "+event.data.label);
     if(event.test() || event.challenge()) {
@@ -67,8 +68,15 @@ static std::vector<GridBike> fill_grid(gt4r::db::SpecDb& db,const tour::Event& e
         auto& bike=grid[i];
         if(bike.plate>=0)continue;
         int plate;
-        do plate=to_int(int_to_f(5)+int_to_f(95)*random.next());
-        while(std::any_of(grid.begin(),grid.end(),[&](const GridBike& b){return b.plate==plate;}));
+        int tries=0;
+        do {
+            plate=to_int(int_to_f(5)+int_to_f(95)*random.next());
+            if(++tries>256) {
+                for(int p=5;p<=99;++p)
+                    if(std::none_of(grid.begin(),grid.end(),[&](const GridBike& b){return b.plate==p;})) { plate=p; break; }
+                break;
+            }
+        } while(std::any_of(grid.begin(),grid.end(),[&](const GridBike& b){return b.plate==plate;}));
         bike.plate=plate;
     }
     return grid;
