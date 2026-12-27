@@ -1365,6 +1365,14 @@
 +}
 +
  } // namespace gt4r
+@@ -492,6 +492,7 @@
+         }
+         rows_.choice("Loading pages", {"Quick", "Original"}, !v.quick_loading, [set](size_t i) { set([&](auto& n) { n.quick_loading = i == 0; }); });
+
++        rows_.action("TT Mods", "Grid & standing start", "open", [&app] { app.push(tt::game::make_mods_screen(app)); });
+         std::vector<std::pair<std::string, std::string>> gpus{{"0", automatic_renderer(app)}};
+ #if GT3R_GLES
+ #ifdef SDL_PLATFORM_WINDOWS
 --- a/screen_hub.cpp
 +++ b/screen_hub.cpp
 @@ -2,20 +2,17 @@

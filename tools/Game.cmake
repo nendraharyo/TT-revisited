@@ -342,3 +342,6 @@ endif()
 add_executable(tt_online_test "${tt_root}/tests/test_online.cpp" "${tt_root}/src/game/catalog.cpp"
     "${tt_root}/src/game/disc.cpp")
 target_link_libraries(tt_online_test PRIVATE tt_online)
+add_executable(tt_mod_config_test "${tt_root}/tests/test_mod_config.cpp" "${tt_root}/src/game/mod_config.cpp")
+target_include_directories(tt_mod_config_test PRIVATE "${tt_root}/src")
+target_link_libraries(tt_mod_config_test PRIVATE gt3r_engine)

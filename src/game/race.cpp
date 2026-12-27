@@ -25,6 +25,7 @@
 #include "gt4r/race/picture_scale.h"
 #include "gt4r/race/replay_script.h"
 #include "game/ride_controls.h"
+#include "game/mod_config.h"
 #include "gt4r/app/menu_loading.h"
 #include "tt/ride_options.h"
 #include "tt/race_audio.h"
@@ -590,35 +591,18 @@ class Race final:public TrackScreen {
         auto& gpu=*app.gpu();
         auto& vfs=*app.vfs();
         auto rules=offer.rules(db->events);
-        const auto& cfg=app.config();
-        const bool has_mod=cfg.find("mod")!=nullptr;
-        auto mod_bool=[&](const char* key,bool fallback) {
-            const auto v=cfg.get("mod",key);
-            return v?gt3r::to_lower(*v)=="on"||*v=="1"||gt3r::to_lower(*v)=="true":fallback;
-        };
-        auto mod_int=[&](const char* key,int fallback,int lo,int hi) {
-            const auto v=cfg.get("mod",key);
-            if(!v)return fallback;
-            char* end=nullptr;
-            const long n=std::strtol(v->c_str(),&end,10);
-            return end!=v->c_str()?std::clamp(int(n),lo,hi):fallback;
-        };
-        auto mod_float=[&](const char* key,float fallback) {
-            const auto v=cfg.get("mod",key);
-            if(!v)return fallback;
-            char* end=nullptr;
-            const float n=std::strtof(v->c_str(),&end);
-            return end!=v->c_str()?n:fallback;
-        };
-        if(has_mod) {
-            rules.grid_size=mod_int("grid_size",20,2,24);
-            rules.motogp_grid=mod_bool("motogp_grid",true);
-            rules.pole_on_left=mod_bool("pole_on_left",true);
-            rules.row_spacing=mod_float("row_spacing",9.f);
-            rules.slot_stagger=mod_float("slot_stagger",2.f);
+        const auto mod=ModConfig::load(app.config());
+        if(mod.enabled) {
+            rules.grid_size=mod.grid_size;
+            rules.motogp_grid=mod.motogp_grid;
+            rules.pole_on_left=mod.pole_on_left;
+            rules.row_spacing=mod.row_spacing;
+            rules.slot_stagger=mod.slot_stagger;
         }
-        const bool race_mod=has_mod && !rules.disqualify && !rules.exercise() &&
+        const bool race_mod=mod.enabled && !rules.disqualify && !rules.exercise() &&
             (!rules.trial || rules.practice) && !offer.online && !offer.split() && !offer.photo;
+        const bool split_ai=mod.enabled && mod.split_battle_ai && offer.split() && !rules.exercise();
+        const bool mod_field=(race_mod || split_ai) && mod.grid_size>0;
         if(offer.online)offer.online->prepare(rules);
         const auto base="crs/"+offer.track;
         riders.clear();
@@ -669,7 +653,7 @@ class Race final:public TrackScreen {
                 }
                 for(const auto& model:offer.grid)if(list.size()<4)add(model,false);
             }
-            if(race_mod && list.size()<size_t(rules.grid_size)) {
+            if(mod_field && list.size()<size_t(rules.grid_size)) {
                 const auto target=size_t(rules.grid_size);
                 std::vector<std::string> pool;
                 if(!offer.event.empty()) {
@@ -686,7 +670,7 @@ class Race final:public TrackScreen {
         }
         if(!offer.event.empty()) {
             const int required=db->events.event(offer.event).data.grid;
-            if(race_mod) {
+            if(race_mod && mod.grid_size>0) {
                 if(required<2 || int(list.size())<required || int(list.size())>tt::race::kMaxField)
                     throw FormatError("Incorrect number of riders for this race");
             } else if(int(list.size())!=required)

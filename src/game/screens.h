@@ -29,4 +29,5 @@ ScreenPtr top(App& app);
 ScreenPtr career(App& app);
 ScreenPtr new_rider(App& app);
 ScreenPtr theater(App& app);
+ScreenPtr make_mods_screen(App& app);
 } // namespace tt::game
