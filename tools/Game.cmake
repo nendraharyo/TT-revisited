@@ -104,6 +104,7 @@ tt_component(audio audio car_sound.h car_sound.cpp course_sound.h course_sound.c
     app_sound.h app_sound.cpp menu_sound.h sound_driver.h sound_driver.cpp stream_voices.h stream_voices.cpp
     race_playlist.cpp)
 tt_component(formats/sound sound_index sound_index.h sound_index.cpp)
+tt_component(formats/db msvc mod_events.cpp)
 tt_component(formats/model signal_script model_script.h model_script.cpp)
 tt_component(race signal animated_models.h animated_models.cpp course_scene.h course_scene.cpp gadget_bodies.h)
 # Keep both Online line evaluators. TT selects the cyclic variant on
