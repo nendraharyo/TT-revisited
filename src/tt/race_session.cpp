@@ -441,7 +441,8 @@ void Session::build_motogp_grid(size_t n) {
     // Probe the asphalt at the pole row: keep a 1.2 m margin from each edge.
     Vec3 pole,dir;
     center(rules.start-4.5f,pole,dir);
-    const Vec3 right={dir.z,0.f,-dir.x};
+    // Heading 0 looks along -Z, so right is (-z, 0, x) for forward dir.
+    const Vec3 right={-dir.z,0.f,dir.x};
     auto reach=[&](float sign) {
         float last=0.f;
         for(float d=0.25f;d<=7.f;d+=0.25f) {
@@ -468,11 +469,11 @@ void Session::build_motogp_grid(size_t n) {
         if(per_row==3) off=lane_idx==0?-lane:lane_idx==2?lane:0.f;
         else if(per_row==2) off=lane_idx==0?-lane:lane;
         if(!rules.pole_on_left) off=-off;
-        Vec3 pos={mid.x+d.z*off,mid.y,mid.z-d.x*off};
+        Vec3 pos={mid.x-d.z*off,mid.y,mid.z+d.x*off};
         gt4r::sim::GroundHit hit;
         if(field.ground.at_place(pos,hit)) pos.y=hit.point.y;
-        // Start::place stores the reverse heading; start() adds pi for the nose.
-        start_grid.push_back({pos,std::atan2(-d.x,-d.z)});
+        // start() adds pi; store forward heading so the final heading matches path().
+        start_grid.push_back({pos,std::atan2(d.x,d.z)});
     }
 }
 

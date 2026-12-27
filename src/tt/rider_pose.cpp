@@ -279,14 +279,15 @@ void RiderPose::update(const motion::Machine& bike,const BikeRig& rig,const moti
     g.line_azimuth=gaze.line_azimuth;
     g.speed=signed_speed;
     g.local_z=posture::rotate(gaze.to_bike,velocity).z;
-    std::array<fall::GazeBike,8> bikes{};
+    std::array<fall::GazeBike, gt4r::sim::collide::kMaxBodies> bikes{};
     if(field && (!g.solo || gesture==6)) {
         unsigned n=0;
         F best{};
         for(const auto& m:field->bikes) {
+            if(n>=bikes.size()) break;
             const auto v=m.state.read();
             const posture::V3 position{v(0x7f0),v(0x7f4),v(0x7f8)};
-            bikes.at(n++)={v.byte(0x460),position};
+            bikes[n++]={v.byte(0x460),position};
             if(g.solo || v.byte(0x460)==b.state.byte(0x460) || v.byte(0x461))continue;
             const auto d=position-gaze.position;
             const auto distance=posture::dot(d,d);

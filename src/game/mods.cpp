@@ -28,6 +28,7 @@ class ModsScreen final : public Screen {
     }
 
     void build() {
+        rows_.rows.clear();
         rows_.heading("MotoGP grid mod");
         rows_.pick("Mods", {{"off", "Off"}, {"on", "On"}}, mod_.enabled ? "on" : "off", [this](const std::string& v) {
             mod_.enabled = v == "on";
@@ -104,7 +105,7 @@ public:
     }
 
     void render(App& app, Ui& ui) override {
-        gt4r::page_header(app, ui, "Mods", "TT Revisited");
+        gt4r::page_header(app, ui, "Race & Grid", "TT Revisited");
         rows_.render(ui, gt3r::menu_body(ui));
         ui.footer(rows_.hint() + "   {Triangle} Back");
         rows_.overlay(ui);
