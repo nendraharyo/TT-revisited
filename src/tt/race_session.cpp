@@ -413,7 +413,8 @@ void Session::place_rider(size_t i) {
 void Session::move_riders() {
     if(mounts.empty())return;
     // Large-grid tuning: only >6 riders, never replay or judged events.
-    const bool tuned=mounts.size()>6 && !rules.playback && !rules.disqualify;
+    const bool tuned=mounts.size()>6 && !rules.playback && !rules.disqualify &&
+                      !rules.judge.any() && !rules.exercise() && !rules.school_preview;
     const auto& focus=field.bikes[0].state.read();
     for(size_t i=0;i<mounts.size();++i) {
         auto& bike=field.bikes[i];

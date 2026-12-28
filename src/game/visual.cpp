@@ -18,6 +18,7 @@
 #include <numbers>
 
 namespace tt::game {
+double pose_ms=0;
 using namespace render;
 using gt3r::ByteSpan;
 using gt3r::FormatError;
@@ -139,6 +140,7 @@ void Human::update(const posture::Skeleton& world) {
 
 void Human::pose() {
     if(!dirty)return;
+    const Uint64 pose_start=SDL_GetTicksNS();
     for(auto& p:parts) if(p.skin) {
         for(size_t i=0;i<p.bones.size();++i) {
             const auto& b=p.bones[i];
@@ -148,6 +150,7 @@ void Human::pose() {
         if(!p.gpu->update_geometry(p.meshes))throw FormatError("Unable to upload rider");
     }
     dirty=false;
+    pose_ms+=double(SDL_GetTicksNS()-pose_start)*1.e-6;
 }
 void Human::cast(Items& items,const Projection& projection,bool refresh) {
     if(projection.alpha<.005f)return;

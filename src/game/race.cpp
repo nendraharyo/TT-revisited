@@ -396,6 +396,8 @@ class Race final:public TrackScreen {
     size_t perf_items=0,perf_frames=0;
     double perf_sum_frame=0,perf_sum_steps=0,perf_sum_refresh=0;
     double perf_sum_setup=0,perf_sum_draw=0,perf_sum_sound=0,perf_sum_items=0;
+    double perf_scene_ms=0,perf_bike_ms=0,perf_add_ms=0,perf_fx_ms=0;
+    double perf_sum_scene=0,perf_sum_bike=0,perf_sum_add=0,perf_sum_pose=0,perf_sum_fx=0;
     bool visible=true,first=true;
     Stage stage=Stage::Count,prior=Stage::Ride;
     std::string title,result_label,save_error;
@@ -512,6 +514,11 @@ class Race final:public TrackScreen {
         perf_sum_draw+=gt3r::hitch::work.draw_ms;
         perf_sum_sound+=gt3r::hitch::work.sound_ms;
         perf_sum_items+=double(perf_items);
+        perf_sum_scene+=perf_scene_ms;
+        perf_sum_bike+=perf_bike_ms;
+        perf_sum_add+=perf_add_ms;
+        perf_sum_pose+=tt::game::pose_ms;
+        perf_sum_fx+=perf_fx_ms;
         ++perf_frames;
         if(perf_frames<120)return;
         const double n=double(perf_frames);
@@ -533,12 +540,18 @@ class Race final:public TrackScreen {
                <<" draw_ms="<<perf_sum_draw/n
                <<" sound_ms="<<perf_sum_sound/n
                <<" bikes="<<list.size()
-               <<" items="<<perf_sum_items/n<<'\n';
+               <<" items="<<perf_sum_items/n
+               <<" scene_ms="<<perf_sum_scene/n
+               <<" bike_ms="<<perf_sum_bike/n
+               <<" add_ms="<<perf_sum_add/n
+               <<" pose_ms="<<perf_sum_pose/n
+               <<" fx_ms="<<perf_sum_fx/n<<'\n';
             out.flush();
         }
         perf_frames=0;
         perf_sum_frame=perf_sum_steps=perf_sum_refresh=0;
         perf_sum_setup=perf_sum_draw=perf_sum_sound=perf_sum_items=0;
+        perf_sum_scene=perf_sum_bike=perf_sum_add=perf_sum_pose=perf_sum_fx=0;
     }
     void restart() {
         quiet();
@@ -1448,7 +1461,8 @@ class Race final:public TrackScreen {
         // Large-grid tuning is keyed on field size, never vanilla 6-rider
         // races, replays, demos or judged/license events.
         const bool tuned=riders.size()>6 && !playback && !offer.replay && !offer.demo &&
-                         !race->rules.disqualify;
+                         offer.mode!=Mode::License && !race->rules.disqualify &&
+                         !race->rules.judge.any() && !race->rules.exercise();
         std::vector<size_t> rank(riders.size(),0);
         auto distance2=[&](size_t i) {
             const auto& m=riders[i]->body_matrix;
@@ -1474,22 +1488,44 @@ class Race final:public TrackScreen {
             auto lens=view;
             lens.limit=BikeDetail::threshold(F(view.limit),own).host();
             if(tuned && !own) {
-                if(dist2>3600.f)lens.forced=std::max(lens.forced,2);
-                else if(dist2>625.f)lens.forced=std::max(lens.forced,1);
+                if(dist2>2304.f)lens.forced=std::max(lens.forced,2);
+                else if(dist2>256.f)lens.forced=std::max(lens.forced,1);
             }
-            const bool stale=tuned && !own && dist2>625.f &&
-                             (render_frame%(dist2>3600.f?4:2))!=0;
+            // Own bike always skins. Nearest CPU keeps every frame up close;
+            // the pack alternates, and distant riders drop to 1-in-4/8.
+            bool stale=false;
+            if(tuned && !own) {
+                if(dist2>3600.f)stale=(render_frame%8)!=0;
+                else if(dist2>625.f)stale=(render_frame%4)!=0;
+                else if(rank[i]>=2)stale=(render_frame%2)!=0;
+            }
             const bool shadow_near=!tuned || own || rank[i]<6;
             const bool blur_near=!tuned || own || rank[i]<8;
             offsets.at(i)=items.size();
             if(network && network->session.result(int(i)).out)continue;
             auto& rider=*riders[i];
             auto& previous=track_view->last_body.at(i);
+            // Conservative frustum cull for distant CPUs: no add, pose,
+            // skinning or item references at all while fully off-screen.
+            if(tuned && !own && dist2>900.f) {
+                const auto& m=rider.body_matrix;
+                const float x=m.at(0,3),y=m.at(1,3),z=m.at(2,3);
+                const float cw=clip.at(3,0)*x+clip.at(3,1)*y+clip.at(3,2)*z+clip.at(3,3);
+                bool out=cw<-2.f;
+                if(cw>.001f) {
+                    const float cx=clip.at(0,0)*x+clip.at(0,1)*y+clip.at(0,2)*z+clip.at(0,3);
+                    const float cy=clip.at(1,0)*x+clip.at(1,1)*y+clip.at(1,2)*z+clip.at(1,3);
+                    out=out || std::abs(cx)>cw*1.4f || std::abs(cy)>cw*1.4f;
+                }
+                if(out) {previous.reset();continue;}
+            }
+            const Uint64 add_start=SDL_GetTicksNS();
             const auto chosen=rider.add(items,race->field.bikes[i],own?camera:-1,own && pose.body_hidden,
                                         frame,lens,false,{project && shadow_near,
                                                        full && previous && blur_near?&*previous:nullptr,
                                                        WheelTurn::mode(!split && blur_near,own),&clip,
                                                        stale});
+            perf_add_ms+=double(SDL_GetTicksNS()-add_start)*1.e-6;
             if(full)previous=rider.body_matrix;
             else previous.reset();
             if(trace && chosen.triangles && frame%30==0)
@@ -1539,18 +1575,23 @@ class Race final:public TrackScreen {
         }
 #endif
         const float far_plane=unlimited?std::max(scene->far_clip(),15000.f):scene->far_clip()*(split?.5f:1.f);
+        const Uint64 scene_start=SDL_GetTicksNS();
         track_view->scenery(items,p,lists,pose,aspect,far_plane,unlimited,photo!=nullptr);
+        perf_scene_ms+=double(SDL_GetTicksNS()-scene_start)*1.e-6;
         // One readiness sample per draw. Keep the original shadow, lamp
         // sprites and Dive trail until all replacement passes are ready.
         auto settings=host.effect_settings();
         if(!photo && !split && settings.use_engine_passes())host.gpu()->prepare_cinema();
         const bool ready=host.gpu()->cinema_ready();
+        const Uint64 bike_start=SDL_GetTicksNS();
         if(!ready || split) {
             settings.lighting_shading=decltype(settings.lighting_shading)::Original;
             settings.tire_spray=decltype(settings.tire_spray)::Original;
         }
         if(photo)shoot->sample(items,photo->ahead);
         else if(!preview)draw_bikes(p,pose,aspect,target,camera,split,settings.use_full_lighting());
+        perf_bike_ms+=double(SDL_GetTicksNS()-bike_start)*1.e-6;
+        const Uint64 fx_start=SDL_GetTicksNS();
         if(!split)scene->add_after_items(items);
         light.guard_near=pose.near;
         // The stacked picture is half-height, with 60% of the single
@@ -1618,6 +1659,7 @@ class Race final:public TrackScreen {
         if(!preview)effects.add(items,p,pose,aspect,*scene,photo!=nullptr,host.smaller_smoke(),options);
         perf_items+=items.size();
         const Uint64 draw_start=SDL_GetTicksNS();
+        perf_fx_ms+=double(draw_start-fx_start)*1.e-6;
         gt3r::hitch::work.setup_ms+=double(draw_start-setup_start)/1e6;
 #if GT3R_XR
         if (vr.session) {
@@ -1834,6 +1876,8 @@ public:
         perf_frame_start=SDL_GetTicksNS();
         perf_steps_ms=perf_refresh_ms=0;
         perf_items=0;
+        perf_scene_ms=perf_bike_ms=perf_add_ms=perf_fx_ms=0;
+        tt::game::pose_ms=0;
         if (playing() && !editor && !shoot && !playback && !preview_shots && !restoring && !(network && network->menu()))
             app.note_driving();
         if(network)return online_update(app,dt);

@@ -24,6 +24,8 @@ using Items=std::vector<render::DrawItem>;
 
 using Outfit=tour::Gear;
 
+extern double pose_ms; // perf sub-breakdown: Human::pose() skinning/upload
+
 struct Projection {
     render::Mat4 matrix;
     float alpha=0;
