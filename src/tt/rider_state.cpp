@@ -103,6 +103,7 @@ void RiderState::place(const motion::Machine& bike,const BikeRig& rig,
 void RiderState::advance(const motion::Machine& bike,const BikeRig& rig,
                          const Skeleton& rest,bool reset,const motion::Field* field,
                          const fall::RecoveryClip* clip,V3 driver_shift) {
+    riding.reduced=reduced;
     const auto state=bike.state.read();
     const V3 position{state(0x7f0),state(0x7f4),state(0x7f8)};
     const V3 angles{state(0x588),state(0x590),-state(0x58c)};

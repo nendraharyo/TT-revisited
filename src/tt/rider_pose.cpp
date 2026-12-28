@@ -280,7 +280,7 @@ void RiderPose::update(const motion::Machine& bike,const BikeRig& rig,const moti
     g.speed=signed_speed;
     g.local_z=posture::rotate(gaze.to_bike,velocity).z;
     std::array<fall::GazeBike, gt4r::sim::collide::kMaxBodies> bikes{};
-    if(field && (!g.solo || gesture==6)) {
+    if(field && !reduced && (!g.solo || gesture==6)) {
         unsigned n=0;
         F best{};
         for(const auto& m:field->bikes) {

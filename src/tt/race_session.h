@@ -7,6 +7,7 @@
 #include "tt/race_timing.h"
 #include "tt/race_judge.h"
 #include "tt/rider_state.h"
+#include "tt/rider_walls.h"
 #include <optional>
 
 namespace tt::race {
@@ -148,6 +149,7 @@ class Session {
     std::vector<RiderSetup> mounts;
     std::vector<RiderState> riders;
     fall::RecoveryClip recovery;
+    fall::walls::EdgeQuery runway_edges;
     void move_riders();
     AiData data;
     std::vector<Runway::Place> start_grid;

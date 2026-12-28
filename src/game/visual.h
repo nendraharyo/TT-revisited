@@ -68,8 +68,8 @@ public:
     void update(const posture::Skeleton& world);
     const posture::Skeleton& dimensions()const{return rest;}
     render::Vec3 position()const{return origin;}
-    void cast(Items&,const Projection&);
-    void draw(Items& items,bool hide_head);
+    void cast(Items&,const Projection&,bool refresh=true);
+    void draw(Items& items,bool hide_head,bool refresh=true);
 };
 
 struct BikeVisual {
@@ -124,10 +124,11 @@ struct BikeVisual {
         const render::Mat4* previous;
         WheelTurn::Mode wheels;
         const render::Mat4* clip;
+        bool stale_skin=false;
     };
     BikeDetail::Selection add(Items&,const motion::Machine&,int camera,bool hidden=false,int picture=0,
                               const BikeDetail::View& view={},bool ghost=false,
-                              Shading shading={true,nullptr,WheelTurn::Mode::Still,nullptr});
+                              Shading shading={true,nullptr,WheelTurn::Mode::Still,nullptr,false});
     struct View {ViewPose pose; float look=0; int sound_mode=0;};
     View camera(const motion::Machine& bike,const motion::RoadGround&,int id,bool rear,const view::Filters&,float free_look=0,bool shake=true) const;
 };

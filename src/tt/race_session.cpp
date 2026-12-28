@@ -264,6 +264,7 @@ Session::Session(const Runway& runway,ByteSpan section,ByteSpan ad,Rules setting
     field.ghost_slot=rules.ghost_wheels();
     field.judging=rules.disqualify;
     field.pursuit=rules.pursuit();
+    runway_edges=fall::walls::runway_edges(field.walls);
 }
 
 float Session::wrap(float s) const {
@@ -411,13 +412,24 @@ void Session::place_rider(size_t i) {
 // and the bike body missed. Launch starts on the next rider tick.
 void Session::move_riders() {
     if(mounts.empty())return;
-    const auto edges=fall::walls::runway_edges(field.walls);
+    // Large-grid tuning: only >6 riders, never replay or judged events.
+    const bool tuned=mounts.size()>6 && !rules.playback && !rules.disqualify;
+    const auto& focus=field.bikes[0].state.read();
     for(size_t i=0;i<mounts.size();++i) {
         auto& bike=field.bikes[i];
         auto& seat=riders[i];
         const auto& model=mounts[i];
-        seat.advance(bike,model.rig,model.skeleton,false,&field,&recovery);
-        seat.check_wall(bike,model.rig,edges);
+        bool far_cpu=false;
+        if(tuned && i>=size_t(rules.players) && i<cpu.size() && cpu[i]) {
+            const auto s=bike.state.read();
+            const float dx=s(0x7f0).host()-focus(0x7f0).host();
+            const float dz=s(0x7f8).host()-focus(0x7f8).host();
+            far_cpu=dx*dx+dz*dz>625.f;
+        }
+        if(!far_cpu || (field.steps+i)%3==0)
+            seat.advance(bike,model.rig,model.skeleton,false,&field,&recovery);
+        if(!far_cpu)
+            seat.check_wall(bike,model.rig,runway_edges);
         if(rules.tandem) {
             // The second seat uses the driver's updated pose. Only seat
             // zero calls the wall sweep at 32EF68.

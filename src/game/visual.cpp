@@ -149,14 +149,14 @@ void Human::pose() {
     }
     dirty=false;
 }
-void Human::cast(Items& items,const Projection& projection) {
+void Human::cast(Items& items,const Projection& projection,bool refresh) {
     if(projection.alpha<.005f)return;
-    pose();
+    if(refresh)pose();
     for(const auto& p:parts)if(p.shadow)projection.draw(items,p.gpu.get(),translate(origin));
 }
 
-void Human::draw(Items& items,bool hide_head) {
-    pose();
+void Human::draw(Items& items,bool hide_head,bool refresh) {
+    if(refresh)pose();
     for(const auto& p:parts) {
         if(p.shadow || (hide_head && p.node==posture::kCranium))continue;
         Mat4 at{};
@@ -295,8 +295,8 @@ BikeDetail::Selection BikeVisual::add(Items& items,const motion::Machine& bike,i
             if(detached) {
                 const auto p=figure.position();
                 const auto light=gt4r::race::car_light(track->road(),track->env(),p,p.y+.6f);
-                figure.cast(items,cast_shadow(*track,light,p));
-            } else figure.cast(items,cast);
+                figure.cast(items,cast_shadow(*track,light,p),!shading.stale_skin);
+            } else figure.cast(items,cast,!shading.stale_skin);
         };
         if(rider_visible)shadow_rider(human,separated);
         if(passenger_visible)shadow_rider(*passenger,passenger_separated);
@@ -372,7 +372,7 @@ BikeDetail::Selection BikeVisual::add(Items& items,const motion::Machine& bike,i
     auto draw_rider=[&](Human& figure,bool detached) {
         if(!detached && !exterior)return;
         const auto rider_start=items.size();
-        figure.draw(items,false);
+        figure.draw(items,false,!shading.stale_skin);
         // The seated mesh was skinned in world space at its own tick.
         // Carry it to the fractional ghost anchor without advancing IK.
         if(ghost && s(0x470)!=motion::F{} && !detached) {

@@ -45,7 +45,7 @@ public:
     SeatHistory history{};
     posture::V3 seat_base(const BikeRig& rig)const;
     int height=175;
-    bool tandem=false,passenger=false;
+    bool tandem=false,passenger=false,reduced=false;
     RidingRecord pose;
     void clear();
     void observe(const posture::Skeleton& previous);

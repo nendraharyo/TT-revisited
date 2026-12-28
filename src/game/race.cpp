@@ -37,6 +37,8 @@
 #include "base/log.h"
 
 #include <algorithm>
+#include <fstream>
+#include <functional>
 #include <cmath>
 #include <numbers>
 
@@ -387,6 +389,13 @@ class Race final:public TrackScreen {
     gt4r::PageQuestion save_retry;
     double accumulated=0;
     int count=0,frame=0;
+    unsigned render_frame=0;
+    bool defer_skin=false,skin_pending=false,skin_all=false;
+    Uint64 perf_frame_start=0;
+    double perf_steps_ms=0,perf_refresh_ms=0;
+    size_t perf_items=0,perf_frames=0;
+    double perf_sum_frame=0,perf_sum_steps=0,perf_sum_refresh=0;
+    double perf_sum_setup=0,perf_sum_draw=0,perf_sum_sound=0,perf_sum_items=0;
     bool visible=true,first=true;
     Stage stage=Stage::Count,prior=Stage::Ride;
     std::string title,result_label,save_error;
@@ -462,11 +471,74 @@ class Race final:public TrackScreen {
             }
         }
     }
-    void refresh(bool all=false) {
+    void update_riders(bool all) {
         for(size_t i=0;i<list.size();++i)riders[i]->update(*race,i,all || race->entries[i].relocated);
+    }
+    void refresh(bool all=false) {
+        const Uint64 start=SDL_GetTicksNS();
+        if(defer_skin) {
+            skin_pending=true;
+            skin_all=skin_all || all;
+        } else update_riders(all);
         update_views(all);
         if(all)effects.reset(offer.halves());
         else effects.step(*race,riders);
+        perf_refresh_ms+=double(SDL_GetTicksNS()-start)*1.e-6;
+    }
+    void catch_up_skins() {
+        if(!skin_pending)return;
+        const Uint64 start=SDL_GetTicksNS();
+        update_riders(skin_all);
+        skin_pending=false;
+        skin_all=false;
+        perf_refresh_ms+=double(SDL_GetTicksNS()-start)*1.e-6;
+    }
+    bool perf_enabled() const {
+        const char* v=std::getenv("TTR_PERF_LOG");
+        if(v && *v)return v[0]!='0';
+        return list.size()>6;
+    }
+    bool perf_eligible() const {
+        return race && !playback && !offer.replay && !offer.demo &&
+               offer.mode!=Mode::License && !race->rules.disqualify;
+    }
+    void perf_flush() {
+        if(!perf_enabled() || !perf_eligible() || !perf_frame_start)return;
+        const Uint64 now=SDL_GetTicksNS();
+        perf_sum_frame+=double(now-perf_frame_start)*1.e-6;
+        perf_sum_steps+=perf_steps_ms;
+        perf_sum_refresh+=perf_refresh_ms;
+        perf_sum_setup+=gt3r::hitch::work.setup_ms;
+        perf_sum_draw+=gt3r::hitch::work.draw_ms;
+        perf_sum_sound+=gt3r::hitch::work.sound_ms;
+        perf_sum_items+=double(perf_items);
+        ++perf_frames;
+        if(perf_frames<120)return;
+        const double n=double(perf_frames);
+        const double frame=perf_sum_frame/n;
+        std::string path;
+        if(const char* base=SDL_GetBasePath()) {
+            path=base;
+            path+="ttr_perf.log";
+        } else path="ttr_perf.log";
+        std::ofstream out(path,std::ios::app);
+        if(out) {
+            out.setf(std::ios::fixed);
+            out.precision(2);
+            out<<"TT perf fps="<<(frame>0?1000.0/frame:0.0)
+               <<" frame_ms="<<frame
+               <<" steps_ms="<<perf_sum_steps/n
+               <<" refresh_ms="<<perf_sum_refresh/n
+               <<" setup_ms="<<perf_sum_setup/n
+               <<" draw_ms="<<perf_sum_draw/n
+               <<" sound_ms="<<perf_sum_sound/n
+               <<" bikes="<<list.size()
+               <<" items="<<perf_sum_items/n<<'\n';
+            out.flush();
+        }
+        perf_frames=0;
+        perf_sum_frame=perf_sum_steps=perf_sum_refresh=0;
+        perf_sum_setup=perf_sum_draw=perf_sum_sound=perf_sum_items=0;
     }
     void restart() {
         quiet();
@@ -1373,6 +1445,24 @@ class Race final:public TrackScreen {
         const bool project=!full || track_view->night(light);
         const auto projection=render::perspective(pose.fovy(aspect),aspect,.1f,100.f);
         const auto clip=projection*pose.view;
+        // Large-grid tuning is keyed on field size, never vanilla 6-rider
+        // races, replays, demos or judged/license events.
+        const bool tuned=riders.size()>6 && !playback && !offer.replay && !offer.demo &&
+                         !race->rules.disqualify;
+        std::vector<size_t> rank(riders.size(),0);
+        auto distance2=[&](size_t i) {
+            const auto& m=riders[i]->body_matrix;
+            const float dx=m.at(0,3)-pose.eye.x,dy=m.at(1,3)-pose.eye.y,dz=m.at(2,3)-pose.eye.z;
+            return dx*dx+dy*dy+dz*dz;
+        };
+        if(tuned) {
+            std::vector<size_t> order(riders.size());
+            for(size_t i=0;i<order.size();++i)order[i]=i;
+            std::stable_sort(order.begin(),order.end(),[&](size_t a,size_t b) {
+                return distance2(a)<distance2(b);
+            });
+            for(size_t k=0;k<order.size();++k)rank[order[k]]=k;
+        }
         if(high)detail_plan.begin(host.detail_budget(),{*host.gpu(),*views[p],pose.eye,pose.view,
                         projection},views[p]->stats().triangles,riders.size());
         else detail_plan.stop();
@@ -1380,15 +1470,26 @@ class Race final:public TrackScreen {
         static const bool trace=std::getenv("TTR_TRACE_VIDEO")!=nullptr;
         for(size_t i=0;i<riders.size();++i) {
             const bool own=int(i)==target;
+            const float dist2=tuned?distance2(i):0.f;
             auto lens=view;
             lens.limit=BikeDetail::threshold(F(view.limit),own).host();
+            if(tuned && !own) {
+                if(dist2>3600.f)lens.forced=std::max(lens.forced,2);
+                else if(dist2>625.f)lens.forced=std::max(lens.forced,1);
+            }
+            const bool stale=tuned && !own && dist2>625.f &&
+                             (render_frame%(dist2>3600.f?4:2))!=0;
+            const bool shadow_near=!tuned || own || rank[i]<6;
+            const bool blur_near=!tuned || own || rank[i]<8;
             offsets.at(i)=items.size();
             if(network && network->session.result(int(i)).out)continue;
             auto& rider=*riders[i];
             auto& previous=track_view->last_body.at(i);
             const auto chosen=rider.add(items,race->field.bikes[i],own?camera:-1,own && pose.body_hidden,
-                                        frame,lens,false,{project,full && previous?&*previous:nullptr,
-                                                       WheelTurn::mode(!split,own),&clip});
+                                        frame,lens,false,{project && shadow_near,
+                                                       full && previous && blur_near?&*previous:nullptr,
+                                                       WheelTurn::mode(!split && blur_near,own),&clip,
+                                                       stale});
             if(full)previous=rider.body_matrix;
             else previous.reset();
             if(trace && chosen.triangles && frame%30==0)
@@ -1515,6 +1616,7 @@ class Race final:public TrackScreen {
             track_view->glare(options,p,r,pose,proj,visible_bikes,pose.body_hidden?target:-1,split);
         }
         if(!preview)effects.add(items,p,pose,aspect,*scene,photo!=nullptr,host.smaller_smoke(),options);
+        perf_items+=items.size();
         const Uint64 draw_start=SDL_GetTicksNS();
         gt3r::hitch::work.setup_ms+=double(draw_start-setup_start)/1e6;
 #if GT3R_XR
@@ -1729,6 +1831,9 @@ public:
     }
     void update(App& app,double dt)override {
         if(app.device_testing())return device_frame(app,dt);
+        perf_frame_start=SDL_GetTicksNS();
+        perf_steps_ms=perf_refresh_ms=0;
+        perf_items=0;
         if (playing() && !editor && !shoot && !playback && !preview_shots && !restoring && !(network && network->menu()))
             app.note_driving();
         if(network)return online_update(app,dt);
@@ -1894,13 +1999,19 @@ public:
             dt*=playback->speed();
         }
         accumulated+=dt*60;
-        const bool limited=race->rules.motogp_grid && race->field.bikes.size()>4 && !playback;
+        const bool limited=!playback && ((race->rules.motogp_grid && race->field.bikes.size()>4) ||
+                          (race->field.bikes.size()>6 && !race->rules.disqualify));
+        const Uint64 steps_start=SDL_GetTicksNS();
         int steps=0;
+        defer_skin=true;
         while(!shutting && playing() && accumulated>=1 && (!limited || steps<3)) {
             accumulated-=1;
             ++steps;
             step(app);
         }
+        defer_skin=false;
+        catch_up_skins();
+        perf_steps_ms=double(SDL_GetTicksNS()-steps_start)*1.e-6;
         if(limited && accumulated>1) accumulated=1;
         RaceTimer timer{gt3r::hitch::work.feedback_ms};
         // Several ticks can contribute to one frame. Keep each rider's
@@ -1913,6 +2024,8 @@ public:
         }
     }
     void render(App&,Ui& ui)override {
+        struct PerfFlush { std::function<void()> f; ~PerfFlush(){if(f)f();} } perf_flush_guard{[this]{perf_flush();}};
+        ++render_frame;
         const float w=ui.width(),h=ui.height();
         ui_width=w;
         if(restoring) {
