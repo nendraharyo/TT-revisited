@@ -446,43 +446,55 @@ void Session::build_motogp_grid(size_t n) {
     start_grid.clear();
     start_grid.reserve(n);
     if(!n) return;
-    auto center=[&](float s, Vec3& p, Vec3& dir) {
-        field.ground.middle_at(wrap(s),p,dir);
-        gt4r::sim::GroundHit hit;
-        if(field.ground.at_place(p,hit)) p.y=hit.point.y;
+    // The track's own run at the racing line: ignores the pit lane flag and
+    // any pit apron, unlike middle_at() which can centre on the widened apron.
+    auto center=[&](float s, Vec3& p, Vec3& dir, float& half) {
+        const float v=wrap(s);
+        dir={};
+        Vec3 near{}, nd{};
+        field.ground.middle_at(v,near,nd);
+        float x=0.f,y=0.f,h=0.f;
+        if(field.lines.evaluate(field.lines.resolve(6),0,v,x,y,h)) near={x,h,-y};
+        Vec3 mid,left,right;
+        float width=0.f;
+        if(field.ground.track_middle(v,0,near,mid,&width,&left,&right) && width>0.f) {
+            p=mid;
+            half=width*0.5f;
+        } else {
+            p=near;
+            half=0.f;
+        }
+        Vec3 ahead;
+        float ahead_width=0.f;
+        if(field.ground.track_middle(wrap(s+2.f),0,p,ahead,&ahead_width)) {
+            dir={ahead.x-p.x,0.f,ahead.z-p.z};
+            if(std::hypot(dir.x,dir.z)<1e-4f) dir={};
+        }
+        if(dir.x==0.f && dir.z==0.f) dir=nd;
         const float len=std::hypot(dir.x,dir.z);
         if(len>1e-5f) dir={dir.x/len,0.f,dir.z/len};
+        gt4r::sim::GroundHit hit;
+        if(field.ground.at_place(p,hit)) p.y=hit.point.y;
     };
-    // Probe the asphalt at the pole row: keep a 1.2 m margin from each edge.
     Vec3 pole,dir;
-    center(rules.start-4.5f,pole,dir);
-    // Heading 0 looks along -Z, so right is (-z, 0, x) for forward dir.
-    const Vec3 right={-dir.z,0.f,dir.x};
-    auto reach=[&](float sign) {
-        float last=0.f;
-        for(float d=0.25f;d<=7.f;d+=0.25f) {
-            Vec3 q={pole.x+right.x*d*sign,pole.y,pole.z+right.z*d*sign};
-            gt4r::sim::GroundHit hit;
-            if(!field.ground.at_place(q,hit)) break;
-            if(hit.normal.y<0.70f || std::fabs(hit.point.y-pole.y)>0.45f) break;
-            last=d;
-        }
-        return last;
-    };
-    const float safe_half=std::max(0.f,std::min(reach(-1.f),reach(1.f))-1.2f);
-    const int per_row=safe_half>=2.1f?3:(safe_half>=0.6f?2:1);
-    const float lane=per_row==3?std::min(2.4f,safe_half):
-                     per_row==2?std::min(2.0f,std::max(0.5f,safe_half)):0.f;
+    float pole_half=0.f;
+    center(rules.start-4.5f,pole,dir,pole_half);
+    const float pole_safe=std::max(0.f,pole_half-1.2f);
+    const int per_row=pole_safe>=2.1f?3:(pole_safe>=0.6f?2:1);
+    const float lane=per_row==3?std::min(2.4f,pole_safe):
+                     per_row==2?std::min(2.0f,std::max(0.5f,pole_safe)):0.f;
     for(size_t slot=0;slot<n;++slot) {
         const size_t row=slot/size_t(per_row);
         const size_t lane_idx=slot%size_t(per_row);
         const float station=rules.start-4.5f-float(row)*rules.row_spacing-
             ((per_row>1 && lane_idx==1)?rules.slot_stagger:0.f);
         Vec3 mid,d;
-        center(station,mid,d);
+        float row_half=0.f;
+        center(station,mid,d,row_half);
+        const float row_lane=std::min(lane,std::max(0.f,row_half-1.2f));
         float off=0.f;
-        if(per_row==3) off=lane_idx==0?-lane:lane_idx==2?lane:0.f;
-        else if(per_row==2) off=lane_idx==0?-lane:lane;
+        if(per_row==3) off=lane_idx==0?-row_lane:lane_idx==2?row_lane:0.f;
+        else if(per_row==2) off=lane_idx==0?-row_lane:row_lane;
         if(!rules.pole_on_left) off=-off;
         Vec3 pos={mid.x-d.z*off,mid.y,mid.z+d.x*off};
         gt4r::sim::GroundHit hit;

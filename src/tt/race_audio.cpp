@@ -25,12 +25,31 @@ int wind_pitch(motion::F speed) {
         (v-wind_lo)*motion::F(pitch_hi-pitch_lo)/(wind_hi-wind_lo));
 }
 }
+std::shared_ptr<audio::RacePlaylist> race_playlist_default(int zone) {
+    std::vector<int> pieces;
+    size_t count=21;
+    if(zone==1) {
+        count=14;
+        for(int i=6;i<=12;++i) pieces.push_back(i);
+    } else if(zone==3 || zone==4) {
+        count=26;
+        for(int i=14;i<=25;++i) pieces.push_back(i);
+        for(int i=6;i<=12;++i) pieces.push_back(i);
+    } else {
+        for(int i=6;i<=12;++i) pieces.push_back(i);
+        for(int i=14;i<=20;++i) pieces.push_back(i);
+    }
+    return std::make_shared<audio::RacePlaylist>(audio::RacePlaylist::in_order(count,pieces));
+}
 std::shared_ptr<audio::RacePlaylist> music_playlist(const gt4r::menu::GameState& game,int position) {
     auto list=playlist_from(game.bgm_playlist);
-    if(list) {
-        list->set_shuffle(game.bgm_playlist.shuffle!=0,game.bgm_playlist.seed,true);
-        list->resume(position);
-    }
+    if(!list) {
+        // Quick Race builds a local GameState whose script-made list is empty
+        // (rows==0). Use the same per-zone race list init_raceplaylist gives.
+        list=race_playlist_default(game.option_int("game_zone",2));
+        if(game.bgm_playlist.shuffle) list->set_shuffle(true,game.bgm_playlist.seed,true), list->build();
+    } else list->set_shuffle(game.bgm_playlist.shuffle!=0,game.bgm_playlist.seed,true);
+    list->resume(position);
     return list;
 }
 
