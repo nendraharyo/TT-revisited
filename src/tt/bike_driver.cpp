@@ -8,6 +8,7 @@
 #include "gt4r/sim/ground.h"
 
 #include <algorithm>
+#include <cmath>
 namespace tt::motion {
 namespace ee=gt3r::ee;
 namespace ai=gt4r::sim::ai;
@@ -68,6 +69,20 @@ u32 tire(Record p,u32 wheel,int surface) {
     const auto index=p.byte(0xfdc+wheel*24+surface);
     if (index>=6) throw gt3r::FormatError("Invalid AI tire");
     return 0x454+0x1ec*index;
+}
+// Batch 2C-2: per-preset close-racing margins and lateral rates. Only read
+// under race.ai_preset > 0; zero keeps the stock driver path untouched.
+constexpr float ai_margin[]{1.35f,1.15f,.95f,.85f};
+constexpr float ai_shift[]{1.0f,1.3f,1.6f,1.8f};
+constexpr float ai_early_shift[]{.55f,.70f,.85f,.96f};
+constexpr float ai_pull[]{1.5f,1.1f,.8f,.55f};
+constexpr float ai_early_follow[]{.9f,.65f,.4f,.2f};
+constexpr float ai_lift[]{.45f,.38f,.30f,.22f};
+int ai_preset_index(int preset) {return std::clamp(preset,1,4)-1;}
+F ai_margin_for(int preset,F lean) {
+    const int k=ai_preset_index(preset);
+    const F high=limit((ee::abs(lean)-F(.55f))/F(.35f),zero,one);
+    return std::max(F(ai_margin[k]),F(.95f)+high*F(.35f));
 }
 } // namespace
 
@@ -413,6 +428,10 @@ F Driver::plan() {
             if (q.crest) add+=.08f;
             if (q.slope<0.f) add+=.05f;
             if (race.width<7.5f) add+=.05f;
+            if (race.race_start) {
+                static constexpr float early[]{.10f,.07f,.04f,.02f};
+                add+=early[k];
+            }
             length=length*(one+F(add));
         }
         if (factor>one) length=length/factor;
@@ -496,7 +515,7 @@ Driver::XY Driver::aim() {
         goal=mix(goal,old);
     }
     const auto flags=t.byte(5);
-    if (!state && flags) {
+    if (!state && (flags || race.ai_preset>0)) {
         F offset{};
         if (flags&1) {
             F look{};
@@ -520,7 +539,60 @@ Driver::XY Driver::aim() {
             const F cap=a>=hi?zero:a>lo?(hi-a)/(hi-lo):t(0x84);
             offset=limit(offset,-cap,cap);
         }
-        const F z=approach(h(0x54),offset,t(0x80)*dt);
+        F z{};
+        if (race.ai_preset>0) {
+            const int k=ai_preset_index(race.ai_preset);
+            const F margin=ai_margin_for(race.ai_preset,ee::abs(s(0x5ac)));
+            const F gapL=h(0x58),gapR=h(0x5c);
+            const bool blockL=gapL<margin,blockR=gapR<margin;
+            const F front=h(0x60),rate=h(0x64);
+            const bool ahead=rate>F(.02f) && front>zero && front<=out.look+F(3);
+            F limL=std::max(zero,F(race.width)*half-F(.5f));
+            F limR=limL;
+            if (const auto* g=race.course.ground()) {
+                const F px=x+goal.x,py=y+goal.y;
+                const float rx=s(0x18).host(),ry=s(0x1c).host();
+                const float len=std::sqrt(rx*rx+ry*ry);
+                if (len>1e-4f) {
+                    const gt4r::sim::Vec3 near{px.host(),s(8).host(),-py.host()};
+                    gt4r::sim::Vec3 mid,left,right;
+                    float width=0.f;
+                    if (g->track_middle((s(0x4c4)+out.look).host(),0,near,mid,&width,&left,&right) && width>1.f) {
+                        const float rel=((px.host()-mid.x)*rx+(py.host()+mid.z)*ry)/len;
+                        const float edge=width*0.5f-0.4f;
+                        limR=F(std::max(0.f,edge-rel));
+                        limL=F(std::max(0.f,edge+rel));
+                    }
+                }
+            }
+            F wanted=offset;
+            if (blockL && !blockR) wanted=std::max(wanted,h(0x54)+(margin-gapL));
+            else if (blockR && !blockL) wanted=std::min(wanted,h(0x54)-(margin-gapR));
+            else if (blockL && blockR) wanted=h(0x54);
+            else if (ahead) {
+                const F draft=s(0x5bc);
+                const F pull=draft>F(.02f)?F(ai_pull[k]):F(.05f);
+                if (rate>pull || front<F(4)) {
+                    int side=0;
+                    if (h.byte(0x49)) side=1;
+                    else if (h.byte(0x4a)) side=-1;
+                    const F freeL=limL+h(0x54),freeR=limR-h(0x54);
+                    if (!side) side=freeR>=freeL?1:-1;
+                    if (h(0x54)>F(.25f) && freeR>margin*half) side=1;
+                    else if (h(0x54)<-F(.25f) && freeL>margin*half) side=-1;
+                    if (side>0 && limR>F(.2f))
+                        wanted=std::max(wanted,std::min(limR,margin));
+                    else if (side<0 && limL>F(.2f))
+                        wanted=std::min(wanted,std::max(-limL,-margin));
+                }
+            }
+            wanted=limit(wanted,-limL,limR);
+            F step=F(ai_shift[k])*dt;
+            if (race.race_start) step=step*F(ai_early_shift[k]);
+            z=approach(h(0x54),wanted,step);
+        } else {
+            z=approach(h(0x54),offset,t(0x80)*dt);
+        }
         put(0x54,z);
         goal.x+=z*s(0x18);
         goal.y+=z*s(0x1c);
@@ -596,6 +668,8 @@ void Driver::pedals(int drive,bool slow,F error,F scale) {
         } else if (s8(h.byte(0x51))!=-1 && h.half(0x18)<120) {
             out.following=true;
             F limit=status==0||status>=6?race.leader_speed-k5:status<3?race.leader_speed-k20:(race.leader_speed-k10)-k5;
+            if (race.ai_preset>0 && race.race_start)
+                limit=limit-F(ai_early_follow[ai_preset_index(race.ai_preset)]);
             cap=std::min(cap,std::max(limit,k30));
             phase=4;
         }
@@ -647,6 +721,24 @@ void Driver::pedals(int drive,bool slow,F error,F scale) {
                 gas=gas*(one-high*F(gas_cut[k]));
                 if (brake>zero) brake=brake*(one-high*F(.10f));
             }
+            const F margin=ai_margin_for(race.ai_preset,lean);
+            const bool closed=h(0x58)<margin && h(0x5c)<margin;
+            const F front=h(0x60),rate=h(0x64);
+            const F draft=s(0x5bc);
+            const bool drafting=draft>F(.05f) && !out.corner && !out.braking &&
+                ee::abs(h(0x54))<F(.4f);
+            if (closed && rate>zero && front>zero && front<F(10)) {
+                const F near=limit((F(10)-front)/F(8),zero,one);
+                const F close=limit(rate/F(4),zero,one);
+                F cut=near*close;
+                if (drafting) cut=cut*(one-half*draft);
+                gas=gas*(one-cut*F(ai_lift[k]));
+                if (brake==zero) brake=cut*F(.12f);
+            }
+            // In clean air directly behind another bike the stock slipstream
+            // physics supplies the tow; keep the AI planted instead of
+            // lifting off, until Driver::aim() opens a side to pass.
+            if (drafting && gas>zero) gas=std::min(one,gas+F(.04f)*draft);
         }
         // 436470 returns immediately for motorcycle layout.
     }

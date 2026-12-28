@@ -369,7 +369,8 @@ Start Session::start(size_t i,int& crossings,bool& behind) const {
 }
 
 void Session::rider(size_t i) {
-    field.bikes[i].ai_preset=cpu[i]?std::clamp(rules.ai_preset,0,4):0;
+    const bool ai_ok=!rules.playback && !rules.disqualify && !rules.exercise();
+    field.bikes[i].ai_preset=cpu[i] && ai_ok?std::clamp(rules.ai_preset,0,4):0;
     field.bikes[i].configure(data,field.lines,cpu[i],rules.driver.read(),rules.course_experience);
 }
 void Session::seats(std::vector<RiderSetup> setup,fall::RecoveryClip clip) {
@@ -525,6 +526,8 @@ void Session::begin(bool demo) {
     // School reuses this session when moving between the menu and race.
     field.ghost_slot=rules.ghost_wheels();
     exercise_demo=demo && rules.exercise();
+    field.mass_start=rules.standing && !rules.playback && !rules.disqualify &&
+        !rules.exercise() && !rules.trial && !demo;
     signals={}; // RaceCourse 34A7D0
     splits={};
     fastest={};
@@ -580,6 +583,7 @@ void Session::begin(bool demo) {
         }
         b.state.byte(0x6b9,int(i)<rules.players && rules.strict_judgment);
         rider(i);
+        if(demo) b.ai_preset=0;
         if(demo && i==0 && !exercise_demo && rules.guide_pace!=1)
             b.profile.put(4,b.profile(4)*F(rules.guide_pace));
         // 30B420 and 30B52C. Player option +1174 contributes bit 3

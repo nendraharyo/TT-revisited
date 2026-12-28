@@ -10,13 +10,15 @@ bool excluded(const Input& b) {
     return b.state.byte(0x461) || b.state.half(0x69e)<0 || b.hit.byte(0x1c)==4;
 }
 
-Traffic traffic(std::span<const Input> bikes,Pairs pairs,F lap,u8 rule) {
+Traffic traffic(std::span<const Input> bikes,Pairs pairs,F lap,u8 rule,bool close_racing) {
     const auto n=bikes.size();
     if (n>Pairs::kCars) throw gt3r::FormatError("Too many TT traffic slots");
     Traffic result{};
     result.pairs=pairs;
     std::array<ex::Car,Pairs::kCars> cars{};
     std::array<rules::NearCar,Pairs::kCars> view{};
+    std::array<u8,Pairs::kCars> prev_threat{};
+    std::array<F,Pairs::kCars> prev_gap{},prev_rate{};
     for (size_t i=0;i<n;++i) {
         const auto& b=bikes[i];
         const Record s=b.state,p=b.params,h=b.hit;
@@ -39,16 +41,38 @@ Traffic traffic(std::span<const Input> bikes,Pairs pairs,F lap,u8 rule) {
         x.driver_line=h.byte(0x1c);
         x.follow=h.byte(0x51);
         x.course_rate=s(0x66c);
+        prev_threat[i]=h.byte(0x53);
+        prev_gap[i]=h(0x60);
+        prev_rate[i]=h(0x64);
     }
     // 3A17F8 follows Online's pair rules, including the distant release.
     rules::proximity(std::span(view).first(n),result.pairs,lap,rule,false,true);
     for (size_t i=0;i<n;++i) {
         auto& x=result.driver[i];
-        // 435DE0 returns immediately for type 1, before any car-zone
-        // tests. Those cells and the two side gaps are write-only in
-        // GT4's pair pass, so restore the 435D88 values here.
-        x.zone={};
-        x.gap_left=x.gap_right=F(1000);
+        if (!close_racing) {
+            // Vanilla: 435DE0 returns immediately for type 1, before any
+            // car-zone tests; restore the 435D88 write-only values.
+            x.zone={};
+            x.gap_left=x.gap_right=F(1000);
+        } else {
+            // Batch 2C-2: keep lateral gaps and zones, and hold the previous
+            // threat unless the new one is materially closer (TTC hysteresis
+            // stops left/right oscillation in a pack).
+            const u8 prev=prev_threat[i];
+            if (prev<n && prev!=i && x.threat<n && x.threat!=i && x.threat!=prev &&
+                result.pairs.code[i][prev] && prev_rate[i]>F{} && prev_gap[i]>F{}) {
+                const u8 along=result.pairs.code[i][prev]&0x0f;
+                if (along>=3 && along<=6) {
+                    const F old_ttc=prev_gap[i]/prev_rate[i];
+                    const F new_ttc=x.threat_rate>F{}?x.threat_gap/x.threat_rate:F(1e6f);
+                    if (old_ttc<=new_ttc*F(1.20f)) {
+                        x.threat=prev;
+                        x.threat_gap=prev_gap[i];
+                        x.threat_rate=prev_rate[i];
+                    }
+                }
+            }
+        }
         result.draft[i]=cars[i].slip_target;
     }
     return result;

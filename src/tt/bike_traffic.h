@@ -13,7 +13,7 @@ struct Traffic {
     Pairs pairs;
 };
 bool excluded(const Input& b);
-Traffic traffic(std::span<const Input> bikes,Pairs pairs,F lap,u8 rule);
+Traffic traffic(std::span<const Input> bikes,Pairs pairs,F lap,u8 rule,bool close_racing=false);
 
 struct MovingPart {
     u8 mode,side;

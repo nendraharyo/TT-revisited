@@ -27,6 +27,7 @@ struct RaceDriver {
     bool before_clearance=false;
     int ai_preset=0;
     float width=7.f;
+    bool race_start=false;
 };
 
 struct Decision {

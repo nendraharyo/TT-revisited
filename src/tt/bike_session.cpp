@@ -366,7 +366,7 @@ void Machine::plan(const DriverFrame& x,unsigned kind) {
     if(parked)s.put(0x534,0);
     const RaceDriver frame{b,profile.read(),x.lines,x.elapsed,0,false,event_setup && wear,
                            x.front,x.rear,0,x.leader_speed,x.leader_contact,
-                           false,ai_preset,ai_width};
+                           false,ai_preset,ai_width,x.race_start};
     auto z=parked?idle_driver(frame):decide(frame);
     s.bytes=std::move(z.state);
     d.bytes=std::move(z.driver);
@@ -589,8 +589,12 @@ void Field::integrate() {
 }
 void Field::near() {
     std::array<Input,Pairs::kCars> data{};
-    for(size_t i=0;i<bikes.size();++i) data.at(i)=bikes[i].input();
-    const auto z=traffic(std::span(data).first(bikes.size()),pairs,F(length),1);
+    bool close_racing=false;
+    for(size_t i=0;i<bikes.size();++i) {
+        data.at(i)=bikes[i].input();
+        if(bikes[i].ai_preset>0) close_racing=true;
+    }
+    const auto z=traffic(std::span(data).first(bikes.size()),pairs,F(length),1,close_racing);
     pairs=z.pairs;
     for(size_t i=0;i<bikes.size();++i) {
         auto& b=bikes[i];
@@ -613,12 +617,24 @@ void Field::tick(std::span<const PadFrame> frames) {
     // speed at 432AC0 even when the leader has a lower slot number.
     std::array<F,Pairs::kCars> speed{};
     for(size_t i=0;i<bikes.size();++i)speed.at(i)=bikes[i].state(0x55c);
+    bool any_ai=false;
+    for(auto& b:bikes) if(b.ai_preset>0) any_ai=true;
+    // Publish this tick's lateral gaps/rates before Driver::run() so the AI
+    // sees fresh traffic instead of last tick's matrix. Vanilla skips it.
+    if(any_ai) near();
+    static constexpr u32 start_guard[]{900,840,780,720};
     for(size_t i=0;i<bikes.size();++i) {
         auto& b=bikes[i];
         const auto id=b.driver.bytes[0x51];
         const auto& body=bodies[i];
         DriverFrame x{lines,ground,int(steps*50/3),body.front!=0,body.rear!=0,{},{}};
         if(id<bikes.size()) x.leader_speed=speed[id],x.leader_contact=bikes[id].driver(0x44);
+        if(mass_start && b.ai_preset>0) {
+            const int k=std::clamp(b.ai_preset,1,4)-1;
+            const bool tight=(b.driver.bytes[0x48]||b.driver.bytes[0x49]||b.driver.bytes[0x4a]) &&
+                b.state(0x55c)<F(18);
+            x.race_start=steps<start_guard[k] || (steps<1800 && tight);
+        }
         b.prepare(frames[i],length,lines.has(b.driver.bytes[0x1c])?&x:nullptr);
     }
     integrate();
