@@ -75,9 +75,9 @@ u32 tire(Record p,u32 wheel,int surface) {
 constexpr float ai_margin[]{1.35f,1.15f,.95f,.85f};
 constexpr float ai_shift[]{1.0f,1.3f,1.6f,1.8f};
 constexpr float ai_early_shift[]{.55f,.70f,.85f,.96f};
-constexpr float ai_pull[]{1.5f,1.1f,.8f,.55f};
+constexpr float ai_pull[]{1.2f,.75f,.5f,.35f};
 constexpr float ai_early_follow[]{.9f,.65f,.4f,.2f};
-constexpr float ai_lift[]{.45f,.38f,.30f,.22f};
+constexpr float ai_lift[]{.32f,.26f,.20f,.14f};
 int ai_preset_index(int preset) {return std::clamp(preset,1,4)-1;}
 F ai_margin_for(int preset,F lean) {
     const int k=ai_preset_index(preset);
@@ -353,16 +353,16 @@ F Driver::speed(const ai::LinePoint& a) {
     if (!p.byte(0xfdc+surf)) factor=factor*curve(t,0x158,p(0x45c),0x5863a8);
     F target=factor*corner+offset;
     if (race.ai_preset>0 && target>zero) {
-        static constexpr float off[]{.20f,.18f,.14f,.12f};
-        static constexpr float crest[]{.84f,.88f,.92f,.95f};
-        static constexpr float narrow[]{.10f,.08f,.06f,.04f};
-        static constexpr float slope[]{.10f,.08f,.06f,.05f};
+        static constexpr float off[]{.10f,.08f,.06f,.04f};
+        static constexpr float crest[]{.90f,.92f,.94f,.96f};
+        static constexpr float narrow[]{.05f,.04f,.03f,.02f};
+        static constexpr float slope[]{.06f,.05f,.04f,.03f};
         const int k=std::clamp(race.ai_preset,1,4)-1;
         float trim=1.f;
         F lx{},ly{},lh{};
         if (race.course.place(line,next,s(0x4c4),lx,ly,lh)) {
             const float dev=distance(s(0)-lx,s(4)-ly).host();
-            if (dev>.6f) trim-=std::min(1.f,(dev-.6f)/2.4f)*off[k];
+            if (dev>1.f) trim-=std::min(1.f,(dev-1.f)/3.f)*off[k];
         }
         if (a.crest) trim*=crest[k];
         const float width=std::clamp(race.width,4.f,8.f);
@@ -422,14 +422,14 @@ F Driver::plan() {
         if (!cpu() && !kind) length+=v;
         length=length*std::max(F::raw(0x3dcccccc),int_to_f(q.brake_adjust)*F::raw(0x3c23d70a)+one);
         if (race.ai_preset>0) {
-            static constexpr float base[]{.15f,.10f,.05f,.03f};
+            static constexpr float base[]{.07f,.04f,.02f,.01f};
             const int k=std::clamp(race.ai_preset,1,4)-1;
             float add=base[k];
             if (q.crest) add+=.08f;
             if (q.slope<0.f) add+=.05f;
             if (race.width<7.5f) add+=.05f;
             if (race.race_start) {
-                static constexpr float early[]{.10f,.07f,.04f,.02f};
+                static constexpr float early[]{.04f,.02f,.01f,.00f};
                 add+=early[k];
             }
             length=length*(one+F(add));
@@ -713,7 +713,7 @@ void Driver::pedals(int drive,bool slow,F error,F scale) {
         ticks=std::min(ticks,6000);
         gas=gas*scale;
         if (race.ai_preset>0) {
-            static constexpr float gas_cut[]{.20f,.16f,.12f,.10f};
+            static constexpr float gas_cut[]{.14f,.10f,.08f,.06f};
             const int k=std::clamp(race.ai_preset,1,4)-1;
             const F lean=ee::abs(s(0x5ac));
             const F high=limit((lean-F(.70f))/F(.35f),zero,one);

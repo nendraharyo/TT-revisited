@@ -690,8 +690,15 @@ class Race final:public TrackScreen {
             rules.slot_stagger=mod.slot_stagger;
         }
         if(quick_race) {
-            const bool ai_skill=!offer.game && !offer.demo && !offer.attract && !offer.replay;
+            const bool ai_skill=offer.host_quick && !offer.demo && !offer.attract && !offer.replay;
             rules.ai_preset=ai_skill?std::clamp(offer.ai_preset,0,4):0;
+            if(trace_ui() || ai_skill) {
+                std::string path;
+                if(const char* base=SDL_GetBasePath()) path=base,path+="ttr_perf.log";
+                else path="ttr_perf.log";
+                std::ofstream out(path,std::ios::app);
+                if(out) out<<"TT ai_preset="<<rules.ai_preset<<" cpu="<<offer.grid.size()<<'\n';
+            }
             // Quick Race owns the grid choice; [mod] only supplies the fine spacing.
             rules.motogp_grid=offer.standing;
             rules.pole_on_left=mod.pole_on_left;
@@ -1507,10 +1514,11 @@ class Race final:public TrackScreen {
             // Deferred frames reuse the last persistent GPU skin and its
             // cached skeleton (see Human::pose/draw).
             bool stale=false;
-            if(tuned && !own && dist2>400.f) {
-                if(dist2>3600.f)stale=(render_frame%8)!=0;
-                else if(dist2>625.f)stale=(render_frame%4)!=0;
-                else if(rank[i]>=2)stale=(render_frame%2)!=0;
+            if(tuned && !own) {
+                // Keep riders solid through the mid/far band: pose every
+                // frame up to 50 m, then 1-in-2/1-in-3 only at long range.
+                if(dist2>8100.f)stale=(render_frame%3)!=0;
+                else if(dist2>2500.f)stale=(render_frame%2)!=0;
             }
             const bool shadow_near=!tuned || own || rank[i]<6;
             const bool blur_near=!tuned || own || rank[i]<8;

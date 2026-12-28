@@ -49,10 +49,7 @@ class Setup final : public Screen {
     std::vector<gt3r::PickerCourse> courses;
     std::vector<std::string> laps;
     const Bike& selected() const { return db->bikes[db->bike(offer.model)]; }
-    bool ai_skill_visible() const {
-        return !custom && !offer.game && offer.event.empty() && !offer.timed() && !offer.split() &&
-               offer.mode!=Mode::Duel;
-    }
+    bool ai_skill_visible() const {return offer.host_quick;}
 
     void grid() {
         offer.grid.clear();
@@ -174,6 +171,8 @@ public:
     Setup(App& app, Ride r, bool creator, const Bike* initial=nullptr, int paint=0) : db(library(app)),colors(CarCatalog::of(app)),offer(std::move(r)),
           options(pad_options(app,offer.game)),custom(creator) {
         if(!offer.game)restore_selection(app,*db,offer);
+        if(!custom && !offer.game)
+            offer.host_quick=offer.event.empty() && !offer.timed() && !offer.split() && offer.mode!=Mode::Duel;
         if(!custom && !offer.game) {
             if(const auto v=app.config().get("ride","standing")) offer.standing=(*v=="on"||*v=="1"||*v=="true");
             if(const auto v=app.config().get("ride","opponents")) {

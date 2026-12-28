@@ -201,9 +201,9 @@ void Machine::configure(const gt4r::course::AiData& data,const gt4r::sim::ai::Co
         // AI Skill: setup corner/brake/alongside plus the profile speed and
         // corner-brake coefficients. The square roots keep the combined
         // target at the measured preset value instead of squaring it.
-        static constexpr float corner[]{.88f,.94f,.98f,1.015f};
-        static constexpr float brake[]{.86f,.88f,.95f,1.00f};
-        static constexpr float alongside[]{.88f,.92f,.97f,1.00f};
+        static constexpr float corner[]{.94f,.985f,1.01f,1.03f};
+        static constexpr float brake[]{.92f,.96f,.99f,1.01f};
+        static constexpr float alongside[]{.92f,.95f,.99f,1.01f};
         const int k=std::clamp(ai_preset,1,4)-1;
         const F pc=ee::sqrt(F(corner[k])),pb=ee::sqrt(F(brake[k]));
         setup.corner=setup.corner*pc;
