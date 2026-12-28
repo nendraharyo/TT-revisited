@@ -592,6 +592,9 @@ class Race final:public TrackScreen {
         auto& vfs=*app.vfs();
         auto rules=offer.rules(db->events);
         const auto mod=ModConfig::load(app.config());
+        const bool quick_race=offer.event.empty() && !offer.online && !offer.split() && !offer.timed() &&
+            !offer.photo && !rules.disqualify && !rules.exercise() &&
+            (offer.mode==Mode::Single || offer.mode==Mode::Duel);
         if(mod.enabled) {
             rules.grid_size=mod.grid_size;
             rules.motogp_grid=mod.motogp_grid;
@@ -599,7 +602,14 @@ class Race final:public TrackScreen {
             rules.row_spacing=mod.row_spacing;
             rules.slot_stagger=mod.slot_stagger;
         }
-        const bool race_mod=mod.enabled && !rules.disqualify && !rules.exercise() &&
+        if(quick_race) {
+            // Quick Race owns the grid choice; [mod] only supplies the fine spacing.
+            rules.motogp_grid=offer.standing;
+            rules.pole_on_left=mod.pole_on_left;
+            rules.row_spacing=mod.row_spacing;
+            rules.slot_stagger=mod.slot_stagger;
+        }
+        const bool race_mod=!quick_race && mod.enabled && !rules.disqualify && !rules.exercise() &&
             (!rules.trial || rules.practice) && !offer.online && !offer.split() && !offer.photo;
         const bool split_ai=mod.enabled && mod.split_battle_ai && offer.split() && !rules.exercise();
         const bool mod_field=(race_mod || split_ai) && mod.grid_size>0;
@@ -651,7 +661,8 @@ class Race final:public TrackScreen {
                 if(offer.grid.empty() && offer.opponents>0) {
                     for(auto i:db->opponents(db->bike(offer.model),offer.opponents))offer.grid.push_back(db->bikes[i].model);
                 }
-                for(const auto& model:offer.grid)if(list.size()<4)add(model,false);
+                const size_t cap=rules.disqualify?4:size_t(tt::race::kMaxField);
+                for(const auto& model:offer.grid)if(list.size()<cap)add(model,false);
             }
             if(mod_field && list.size()<size_t(rules.grid_size)) {
                 const auto target=size_t(rules.grid_size);

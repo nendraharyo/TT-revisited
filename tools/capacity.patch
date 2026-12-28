@@ -7,7 +7,7 @@ index 12daccb1..041cb610 100644
  using gt3r::ee::F;
  
 -constexpr int kMaxBodies = 6; // the pair tables' size (+0x4AC / +0x4C4)
-+constexpr int kMaxBodies = 24; // the pair tables' size (+0x4AC / +0x4C4)
++constexpr int kMaxBodies = 32; // the pair tables' size (+0x4AC / +0x4C4)
  
  // The road's walls as the step reads them (the road's +0x84 point records, +0x8C index lists, each triangle's +0x08
  // word: its list's start in the low 24 bits, its length in the high 8).
@@ -20,7 +20,7 @@ index 67f8afe9..a51f2924 100644
  // (0x4146E8) read both.
  struct NearPairs {
 -    static constexpr int kCars = 6;
-+    static constexpr int kCars = 24;
++    static constexpr int kCars = 32;
      std::array<std::array<F, kCars>, kCars> slip{};
      std::array<std::array<u8, kCars>, kCars> code{};
  };
@@ -33,8 +33,8 @@ index e81c3bef..6807e4bc 100644
  // order keeps (conductor + 0xCCC8 laps, signed bytes, and + 0xCCEC gaps along the course, per pair of cars i, j).
  struct PassBy {
 -    static constexpr int kCars = 6;
-+    // [mod] kMaxBodies moved to 24; keep this table the same width.
-+    static constexpr int kCars = 24;
++    // [mod] kMaxBodies moved to 32; keep this table the same width.
++    static constexpr int kCars = 32;
      std::array<std::array<u8, kCars>, kCars> state{}; // + 0x4C + 6 i + j: 2 and 3 a car passing (§)
      std::array<std::array<s8, kCars>, kCars> laps{};
      std::array<std::array<F, kCars>, kCars> gap{};

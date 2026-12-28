@@ -7,7 +7,7 @@
 #include <string>
 
 namespace tt::timing {
-constexpr int kMaxEntries = 24;
+constexpr int kMaxEntries = 32;
 using motion::Record;
 using motion::F;
 using gt3r::u32;

@@ -87,6 +87,10 @@ class Setup final : public Screen {
         app.config().set("ride","model",offer.model);
         app.config().set("ride","course",offer.track);
         app.config().set("ride","paint",std::to_string(offer.paint));
+        if(!custom) {
+            app.config().set("ride","standing",offer.standing?"on":"off");
+            app.config().set("ride","opponents",std::to_string(offer.opponents));
+        }
         app.save_config();
         app.push(std::move(race));
     }
@@ -110,7 +114,6 @@ class Setup final : public Screen {
         };
         if (!offer.timed()) rows.choice("Laps",laps,offer.laps-1,[this](size_t i){offer.laps=int(i)+1;});
         if(custom){
-            rows.choice("Start type",{"Rolling","Standing"},offer.standing,[this](size_t i){offer.standing=i!=0;});
             rows.choice("Contact penalty",{"Off","5 seconds","10 seconds","15 seconds"},offer.penalty/5,
                 [this](size_t i){offer.penalty=int(i)*5;});
         }
@@ -135,8 +138,17 @@ class Setup final : public Screen {
             controls(app,1);
         } else if (!offer.timed()) {
             rows.heading("Starting grid");
-            if(offer.mode != Mode::Duel)
-                rows.choice("Opponents",{"None","1","2","3"},offer.opponents,[this](size_t n){offer.opponents=int(n);grid();});
+            rows.choice("Start type",{"Rolling","Standing MotoGP"},offer.standing,[this](size_t i){offer.standing=i!=0;});
+            if(offer.mode != Mode::Duel) {
+                static constexpr int counts[]{0,1,2,3,5,7,11,15,19,23,24};
+                std::vector<std::string> labels;
+                size_t selected=0;
+                for(size_t i=0;i<std::size(counts);++i) {
+                    labels.push_back(counts[i]?std::to_string(counts[i]):"None");
+                    if(counts[i]==offer.opponents)selected=i;
+                }
+                rows.choice("Opponents",labels,selected,[this](size_t n){offer.opponents=counts[n];grid();});
+            }
             if (offer.opponents) {
                 for (size_t i=0;i<offer.grid.size();++i) {
                     const auto& rival=db->bikes[db->bike(offer.grid[i])];
@@ -152,6 +164,12 @@ public:
     Setup(App& app, Ride r, bool creator, const Bike* initial=nullptr, int paint=0) : db(library(app)),colors(CarCatalog::of(app)),offer(std::move(r)),
           options(pad_options(app,offer.game)),custom(creator) {
         if(!offer.game)restore_selection(app,*db,offer);
+        if(!custom && !offer.game) {
+            if(const auto v=app.config().get("ride","standing")) offer.standing=(*v=="on"||*v=="1"||*v=="true");
+            if(const auto v=app.config().get("ride","opponents")) {
+                try { offer.opponents=std::clamp(std::stoi(*v),0,24); } catch(...) {}
+            }
+        }
         if(initial) { offer.model=initial->model; offer.paint=paint; }
         race_options(offer,*options->state());
         for(auto i:db->circuits) courses.push_back({db->tracks[i].label,db->tracks[i].name});
