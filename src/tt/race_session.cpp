@@ -671,6 +671,16 @@ void Session::rejoin(size_t i) {
         const int sector=s.bytes[0x4ce];
         line=sector==0?6:right(unsigned(sector-1))?1:2;
     }
+    if(i>=size_t(rules.players)) {
+        // Never drop a CPU back onto the line right in front of a human.
+        const float before=s.get(0x4c4);
+        float station=before;
+        for(size_t p=0;p<size_t(rules.players) && p<entries.size();++p) {
+            const float gap=span(entries[p].station,station);
+            if(gap>=0.f && gap<18.f) station=wrap(entries[p].station-18.f);
+        }
+        if(station!=before) s.put(0x4c4,F(station));
+    }
     motion::ContactPose pose{};
     motion::relocate(b,field.ground,field.lines,0,line,false,&pose);
     field.reset(i,&pose);
@@ -743,23 +753,25 @@ void Session::adjust_pace() {
     if(rank.count<2)return;
     if(rules.pace_mode<0 || rules.pace_mode>4) {
         // Quick Race has no event pace rows (pace_mode -1), so the stock
-        // rubber-band path is a no-op. Keep the lead P1-P3 at or above 1.00
-        // per preset and ramp a chase boost for P4+ to hold a fair gap.
+        // rubber-band path is a no-op. Every grid slot gets its preset base
+        // pace (front fastest), then every chaser stacks a ramp boost on top.
         if(rules.ai_preset<=0 || rules.playback || rules.disqualify ||
            rules.exercise() || rules.trial || rules.online) return;
-        static constexpr float lead[]{1.00f,1.005f,1.01f,1.015f};
+        static constexpr float base_min[]{.97f,1.00f,1.03f,1.06f};
+        static constexpr float base_max[]{.99f,1.02f,1.05f,1.08f};
         static constexpr float chase[]{.035f,.04f,.045f,.05f};
         const int k=std::clamp(rules.ai_preset,1,4)-1;
         const int leader=rank.order[0];
         for(int j=0;j<rank.count;++j) {
             const int i=rank.order[j];
             if(field.bikes[i].ai_preset<=0) continue;
-            F factor=F(lead[k]);
-            if(j>=3) {
+            const float pos=rank.count>1?1.f-float(j)/float(rank.count-1):1.f;
+            F factor=F(base_min[k]+(base_max[k]-base_min[k])*pos);
+            if(j>0) {
                 const auto g=rank.gap(leader,i);
                 const float gap=g.laps>0?100.f:std::clamp(g.metres.host(),0.f,100.f);
                 const float ramp=std::clamp((gap-20.f)/80.f,0.f,1.f);
-                factor=F(1.f)+F(chase[k])*F(ramp);
+                factor+=F(chase[k])*F(ramp);
             }
             field.bikes[i].state.put(0x464,factor);
         }

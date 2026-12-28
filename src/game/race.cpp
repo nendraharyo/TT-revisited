@@ -1510,12 +1510,12 @@ class Race final:public TrackScreen {
                 lens.forced=std::max(lens.forced,lod);
             }
             // Own bike skins every frame. Riders in the near pack alternate
-            // 1-in-2, the midfield 1-in-4, and distant riders 1-in-8.
+            // 1-in-2, the midfield 1-in-4, and distant riders 1-in-12.
             // Deferred frames reuse the last persistent GPU skin and its
             // cached skeleton (see Human::pose/draw).
             bool stale=false;
             if(tuned && !own) {
-                if(dist2>3600.f)stale=(render_frame%8)!=0;
+                if(dist2>3600.f)stale=(render_frame%12)!=0;
                 else if(dist2>625.f)stale=(render_frame%4)!=0;
                 else stale=(render_frame%2)!=0;
             }

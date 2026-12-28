@@ -202,9 +202,9 @@ void Machine::configure(const gt4r::course::AiData& data,const gt4r::sim::ai::Co
         // AI Skill: setup corner/brake/alongside plus the profile speed and
         // corner-brake coefficients. Apply the preset multiplier directly:
         // the sqrt damping is gone so the difference is fully felt.
-        static constexpr float corner[]{.90f,.98f,1.035f,1.075f};
-        static constexpr float brake[]{.91f,.975f,1.01f,1.025f};
-        static constexpr float alongside[]{.91f,.97f,1.02f,1.04f};
+        static constexpr float corner[]{.90f,.98f,1.05f,1.10f};
+        static constexpr float brake[]{.91f,.975f,1.02f,1.04f};
+        static constexpr float alongside[]{.91f,.97f,1.03f,1.06f};
         const int k=std::clamp(ai_preset,1,4)-1;
         setup.corner=setup.corner*F(corner[k]);
         setup.brake=setup.brake*F(brake[k]);

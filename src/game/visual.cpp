@@ -267,6 +267,8 @@ void BikeVisual::update(const tt::race::Session& race,size_t slot,bool reset) {
     const auto& bike=race.field.bikes.at(slot);
     if(reset)for(auto& wheel:wheels)wheel.sample={};
     const auto& s=bike.state;
+    // Culling and LOD read body_matrix; keep it live even when add() is skipped.
+    body_matrix=body_of(bike);
     const float brake=std::max(s.get(0xc4),s.get(0x1b8));
     // 2E5D50 uses requested, independent brake inputs for the lights.
     braking=s.get(0x4ac)>0 || s.get(0x6ac)>0;
