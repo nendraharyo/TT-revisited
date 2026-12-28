@@ -105,8 +105,8 @@ Human::Human(GpuContext& gpu,gt3r::Vfs& vfs,const Outfit& kit,int lod,bool menu,
     load(required(vfs,"character/e3ridershadow.mdl"),"shadow",false,true);
 }
 
-Mat4 Human::bone(int node)const {
-    return on_stage?stage.at(node):gt4r::race::node_matrix(actual[node]);
+Mat4 Human::bone(int node,bool cached)const {
+    return on_stage?stage.at(node):gt4r::race::node_matrix((cached&&has_posed?posed:actual)[node]);
 }
 void Human::update(const std::map<std::string,Mat4>& nodes) {
     for(int i=0;i<posture::kNodes;++i) {
@@ -149,6 +149,10 @@ void Human::pose() {
         p.skin->apply(p.palette,p.meshes[0]);
         if(!p.gpu->update_geometry(p.meshes))throw FormatError("Unable to upload rider");
     }
+    // Keep the exact skeleton that produced the uploaded skin so a deferred
+    // frame can still draw rigid helmet/glove parts coherently with it.
+    posed=actual;
+    has_posed=true;
     dirty=false;
     pose_ms+=double(SDL_GetTicksNS()-pose_start)*1.e-6;
 }
@@ -164,7 +168,7 @@ void Human::draw(Items& items,bool hide_head,bool refresh) {
         if(p.shadow || (hide_head && p.node==posture::kCranium))continue;
         Mat4 at{};
         if(p.node>=0) {
-            at=bone(p.node);
+            at=bone(p.node,!refresh);
             for(size_t i=0;i<p.bones.size();++i)if(p.nodes[i]==p.node)at=at*p.bones[i].inverse_bind;
         }
         items.push_back({p.gpu.get(),translate(origin)*at,0});

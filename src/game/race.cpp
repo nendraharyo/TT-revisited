@@ -390,6 +390,7 @@ class Race final:public TrackScreen {
     double accumulated=0;
     int count=0,frame=0;
     unsigned render_frame=0;
+    std::vector<int> rider_lod;
     bool defer_skin=false,skin_pending=false,skin_all=false;
     Uint64 perf_frame_start=0;
     double perf_steps_ms=0,perf_refresh_ms=0;
@@ -554,6 +555,7 @@ class Race final:public TrackScreen {
         perf_sum_scene=perf_sum_bike=perf_sum_add=perf_sum_pose=perf_sum_fx=0;
     }
     void restart() {
+        rider_lod.clear();
         quiet();
         replay_quit=false;
         hud.resume();
@@ -1480,6 +1482,7 @@ class Race final:public TrackScreen {
         if(high)detail_plan.begin(host.detail_budget(),{*host.gpu(),*views[p],pose.eye,pose.view,
                         projection},views[p]->stats().triangles,riders.size());
         else detail_plan.stop();
+        if(rider_lod.size()!=riders.size())rider_lod.assign(riders.size(),-1);
         std::array<size_t,tt::race::kMaxField+1> offsets{};
         static const bool trace=std::getenv("TTR_TRACE_VIDEO")!=nullptr;
         for(size_t i=0;i<riders.size();++i) {
@@ -1488,13 +1491,21 @@ class Race final:public TrackScreen {
             auto lens=view;
             lens.limit=BikeDetail::threshold(F(view.limit),own).host();
             if(tuned && !own) {
-                if(dist2>2304.f)lens.forced=std::max(lens.forced,2);
-                else if(dist2>256.f)lens.forced=std::max(lens.forced,1);
+                // 2.5 m hysteresis around the 16 m and 48 m LOD switches.
+                const float d=std::sqrt(dist2);
+                int& lod=rider_lod[i];
+                if(lod<0)lod=d>48.f?2:d>16.f?1:0;
+                else if(lod==0)lod=d>50.5f?2:d>18.5f?1:0;
+                else if(lod==1)lod=d>50.5f?2:d<13.5f?0:1;
+                else lod=d<13.5f?0:d<45.5f?1:2;
+                lens.forced=std::max(lens.forced,lod);
             }
-            // Own bike always skins. Nearest CPU keeps every frame up close;
-            // the pack alternates, and distant riders drop to 1-in-4/8.
+            // Own bike and every visible rider within 20 m skin every frame.
+            // The nearer pack alternates; distant riders drop to 1-in-4/8.
+            // Deferred frames reuse the last persistent GPU skin and its
+            // cached skeleton (see Human::pose/draw).
             bool stale=false;
-            if(tuned && !own) {
+            if(tuned && !own && dist2>400.f) {
                 if(dist2>3600.f)stale=(render_frame%8)!=0;
                 else if(dist2>625.f)stale=(render_frame%4)!=0;
                 else if(rank[i]>=2)stale=(render_frame%2)!=0;
@@ -1511,11 +1522,11 @@ class Race final:public TrackScreen {
                 const auto& m=rider.body_matrix;
                 const float x=m.at(0,3),y=m.at(1,3),z=m.at(2,3);
                 const float cw=clip.at(3,0)*x+clip.at(3,1)*y+clip.at(3,2)*z+clip.at(3,3);
-                bool out=cw<-2.f;
+                bool out=cw<-3.f;
                 if(cw>.001f) {
                     const float cx=clip.at(0,0)*x+clip.at(0,1)*y+clip.at(0,2)*z+clip.at(0,3);
                     const float cy=clip.at(1,0)*x+clip.at(1,1)*y+clip.at(1,2)*z+clip.at(1,3);
-                    out=out || std::abs(cx)>cw*1.4f || std::abs(cy)>cw*1.4f;
+                    out=out || std::abs(cx)>cw*1.8f || std::abs(cy)>cw*1.8f;
                 }
                 if(out) {previous.reset();continue;}
             }

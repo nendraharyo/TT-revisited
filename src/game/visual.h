@@ -56,10 +56,11 @@ class Human {
         gt4r::mdls::Palette palette;
     };
     std::vector<Part> parts;
-    posture::Skeleton rest{},actual{};
+    posture::Skeleton rest{},actual{},posed{};
     std::array<render::Mat4,posture::kNodes> stage{};
     bool on_stage=false;
-    render::Mat4 bone(int node) const;
+    bool has_posed=false;
+    render::Mat4 bone(int node,bool cached=false) const;
     render::Vec3 origin{};
     bool dirty=true;
     void pose();
