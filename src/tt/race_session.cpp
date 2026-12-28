@@ -340,6 +340,7 @@ Start Session::start(size_t i,int& crossings,bool& behind) const {
     }
     if(!handicap && grid<start_grid.size() && (rules.standing || rules.approach<=0)) {
         const auto& g=start_grid[grid];
+        if(grid<start_lane.size()) result.lane=start_lane[grid];
         at.point=g.pos;
         // 2F1D8C, 34ADD8, 30B9CC use the same calculation for a
         // section grid and a full-course grid. The mark is the nose.
@@ -445,7 +446,9 @@ void Session::move_riders() {
 
 void Session::build_motogp_grid(size_t n) {
     start_grid.clear();
+    start_lane.clear();
     start_grid.reserve(n);
+    start_lane.reserve(n);
     if(!n) return;
     // The track's own run at the racing line: ignores the pit lane flag and
     // any pit apron, unlike middle_at() which can centre on the widened apron.
@@ -502,6 +505,7 @@ void Session::build_motogp_grid(size_t n) {
         if(field.ground.at_place(pos,hit)) pos.y=hit.point.y;
         // start() adds pi; store forward heading so the final heading matches path().
         start_grid.push_back({pos,std::atan2(d.x,d.z)});
+        start_lane.push_back(off);
     }
 }
 
@@ -520,6 +524,7 @@ void Session::begin(bool demo) {
             throw FormatError("Wrong race for a starting order");
         for(size_t i=0;i<n;++i)if(order[i]!=int(i))throw FormatError("Invalid starting order");
     }
+    start_lane.clear();
     if(rules.motogp_grid && rules.standing && !rules.disqualify && !rules.exercise() &&
        (!rules.trial || rules.practice))
         build_motogp_grid(n);
@@ -735,7 +740,31 @@ void Session::order() {
 // multiplier is read at the next preparation (30DBD0). Do not scale
 // the session clock, the input samples or the number of field steps.
 void Session::adjust_pace() {
-    if(rules.pace_mode<0 || rules.pace_mode>4 || rank.count<2)return;
+    if(rank.count<2)return;
+    if(rules.pace_mode<0 || rules.pace_mode>4) {
+        // Quick Race has no event pace rows (pace_mode -1), so the stock
+        // rubber-band path is a no-op. Keep the AI pack together instead:
+        // ease the clean-air top three and ramp a chase boost for P4+.
+        if(rules.ai_preset<=0 || rules.playback || rules.disqualify ||
+           rules.exercise() || rules.trial || rules.online) return;
+        static constexpr float lead[]{.99f,.985f,.98f,.975f};
+        static constexpr float chase[]{.035f,.04f,.045f,.05f};
+        const int k=std::clamp(rules.ai_preset,1,4)-1;
+        const int leader=rank.order[0];
+        for(int j=0;j<rank.count;++j) {
+            const int i=rank.order[j];
+            if(field.bikes[i].ai_preset<=0) continue;
+            F factor=F(lead[k]);
+            if(j>=3) {
+                const auto g=rank.gap(leader,i);
+                const float gap=g.laps>0?100.f:std::clamp(g.metres.host(),0.f,100.f);
+                const float ramp=std::clamp((gap-20.f)/80.f,0.f,1.f);
+                factor=F(1.f)+F(chase[k])*F(ramp);
+            }
+            field.bikes[i].state.put(0x464,factor);
+        }
+        return;
+    }
     const auto scales=rank.pace(rules.pace,rules.pace_mode);
     static constexpr float boost[]{1.02f,1.07f,1.10f,1.14f};
     const int preset=rules.ai_preset>0?std::clamp(rules.ai_preset,1,4):0;

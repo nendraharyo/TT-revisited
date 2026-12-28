@@ -59,6 +59,7 @@ void Machine::place(const RoadGround& road,Start at) {
     s.byte(0x462,at.manual);
     s.byte(0x463,1);
     s.put(0x464,1);
+    driver.put(0x54,F(at.lane));
     s.put(0x468,s(0x464)*F::raw(0x3c888888));
     s.put(0x46c,60);
     s.put(0x4b8,-p(0x58));
@@ -201,9 +202,9 @@ void Machine::configure(const gt4r::course::AiData& data,const gt4r::sim::ai::Co
         // AI Skill: setup corner/brake/alongside plus the profile speed and
         // corner-brake coefficients. The square roots keep the combined
         // target at the measured preset value instead of squaring it.
-        static constexpr float corner[]{.94f,.985f,1.01f,1.03f};
-        static constexpr float brake[]{.92f,.96f,.99f,1.01f};
-        static constexpr float alongside[]{.92f,.95f,.99f,1.01f};
+        static constexpr float corner[]{.90f,.98f,1.035f,1.075f};
+        static constexpr float brake[]{.91f,.975f,1.01f,1.025f};
+        static constexpr float alongside[]{.91f,.97f,1.02f,1.04f};
         const int k=std::clamp(ai_preset,1,4)-1;
         const F pc=ee::sqrt(F(corner[k])),pb=ee::sqrt(F(brake[k]));
         setup.corner=setup.corner*pc;
@@ -366,7 +367,7 @@ void Machine::plan(const DriverFrame& x,unsigned kind) {
     if(parked)s.put(0x534,0);
     const RaceDriver frame{b,profile.read(),x.lines,x.elapsed,0,false,event_setup && wear,
                            x.front,x.rear,0,x.leader_speed,x.leader_contact,
-                           false,ai_preset,ai_width,x.race_start};
+                           false,ai_preset,ai_width,x.race_start,x.lane};
     auto z=parked?idle_driver(frame):decide(frame);
     s.bytes=std::move(z.state);
     d.bytes=std::move(z.driver);
@@ -622,7 +623,7 @@ void Field::tick(std::span<const PadFrame> frames) {
     // Publish this tick's lateral gaps/rates before Driver::run() so the AI
     // sees fresh traffic instead of last tick's matrix. Vanilla skips it.
     if(any_ai) near();
-    static constexpr u32 start_guard[]{900,840,780,720};
+    static constexpr u32 start_guard[]{1080,1020,960,900};
     for(size_t i=0;i<bikes.size();++i) {
         auto& b=bikes[i];
         const auto id=b.driver.bytes[0x51];
@@ -634,6 +635,7 @@ void Field::tick(std::span<const PadFrame> frames) {
             const bool tight=(b.driver.bytes[0x48]||b.driver.bytes[0x49]||b.driver.bytes[0x4a]) &&
                 b.state(0x55c)<F(18);
             x.race_start=steps<start_guard[k] || (steps<1800 && tight);
+            x.lane=b.start.lane;
         }
         b.prepare(frames[i],length,lines.has(b.driver.bytes[0x1c])?&x:nullptr);
     }

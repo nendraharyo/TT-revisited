@@ -155,6 +155,7 @@ class Session {
     void move_riders();
     AiData data;
     std::vector<Runway::Place> start_grid;
+    std::vector<float> start_lane;
     std::vector<float> practice_distances;
     const gt4r::race::Gadgets* objects=nullptr;
     void record_split(size_t i,const timing::Gate& gate);

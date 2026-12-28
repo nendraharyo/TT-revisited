@@ -28,6 +28,7 @@ struct RaceDriver {
     int ai_preset=0;
     float width=7.f;
     bool race_start=false;
+    float lane=0.f;
 };
 
 struct Decision {

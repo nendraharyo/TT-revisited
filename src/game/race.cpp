@@ -1509,16 +1509,15 @@ class Race final:public TrackScreen {
                 else lod=d<13.5f?0:d<45.5f?1:2;
                 lens.forced=std::max(lens.forced,lod);
             }
-            // Own bike and every visible rider within 20 m skin every frame.
-            // The nearer pack alternates; distant riders drop to 1-in-4/8.
+            // Own bike skins every frame. Riders in the near pack alternate
+            // 1-in-2, the midfield 1-in-4, and distant riders 1-in-8.
             // Deferred frames reuse the last persistent GPU skin and its
             // cached skeleton (see Human::pose/draw).
             bool stale=false;
             if(tuned && !own) {
-                // Keep riders solid through the mid/far band: pose every
-                // frame up to 50 m, then 1-in-2/1-in-3 only at long range.
-                if(dist2>8100.f)stale=(render_frame%3)!=0;
-                else if(dist2>2500.f)stale=(render_frame%2)!=0;
+                if(dist2>3600.f)stale=(render_frame%8)!=0;
+                else if(dist2>625.f)stale=(render_frame%4)!=0;
+                else stale=(render_frame%2)!=0;
             }
             const bool shadow_near=!tuned || own || rank[i]<6;
             const bool blur_near=!tuned || own || rank[i]<8;

@@ -25,6 +25,7 @@ struct Start {
     float x{}, y{}, z{}, heading{}, speed{};
     unsigned slot{};
     bool manual{}, separate{}, auto_tuck=true;
+    float lane{}; // starting-grid lateral offset (metres, right positive)
     Form form{};
 };
 struct DriverFrame {
@@ -34,6 +35,7 @@ struct DriverFrame {
     bool front, rear;
     F leader_speed, leader_contact;
     bool race_start=false;
+    float lane{}; // grid lane to hold while race_start is active
 };
 struct Machine {
     BikeParameters params;

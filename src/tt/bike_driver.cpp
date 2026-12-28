@@ -565,7 +565,7 @@ Driver::XY Driver::aim() {
                     }
                 }
             }
-            F wanted=offset;
+            F wanted=race.race_start?F(race.lane):offset;
             if (blockL && !blockR) wanted=std::max(wanted,h(0x54)+(margin-gapL));
             else if (blockR && !blockL) wanted=std::min(wanted,h(0x54)-(margin-gapR));
             else if (blockL && blockR) wanted=h(0x54);
