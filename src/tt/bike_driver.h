@@ -25,6 +25,8 @@ struct RaceDriver {
     int limit_kmh;
     F leader_speed,leader_contact;
     bool before_clearance=false;
+    int ai_preset=0;
+    float width=7.f;
 };
 
 struct Decision {

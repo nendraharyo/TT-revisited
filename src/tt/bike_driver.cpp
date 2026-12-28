@@ -336,7 +336,26 @@ F Driver::speed(const ai::LinePoint& a) {
         factor=factor*(one-t(0x90)*(control?h(0xc0):one));
     const F offset=d(8)+int_to_f(a.speed_adjust==-128?0:a.speed_adjust)*k1;
     if (!p.byte(0xfdc+surf)) factor=factor*curve(t,0x158,p(0x45c),0x5863a8);
-    const F target=factor*corner+offset;
+    F target=factor*corner+offset;
+    if (race.ai_preset>0 && target>zero) {
+        static constexpr float off[]{.20f,.18f,.14f,.12f};
+        static constexpr float crest[]{.84f,.88f,.92f,.95f};
+        static constexpr float narrow[]{.10f,.08f,.06f,.04f};
+        static constexpr float slope[]{.10f,.08f,.06f,.05f};
+        const int k=std::clamp(race.ai_preset,1,4)-1;
+        float trim=1.f;
+        F lx{},ly{},lh{};
+        if (race.course.place(line,next,s(0x4c4),lx,ly,lh)) {
+            const float dev=distance(s(0)-lx,s(4)-ly).host();
+            if (dev>.6f) trim-=std::min(1.f,(dev-.6f)/2.4f)*off[k];
+        }
+        if (a.crest) trim*=crest[k];
+        const float width=std::clamp(race.width,4.f,8.f);
+        trim-=((8.f-width)/3.f)*narrow[k];
+        const float down=-a.slope;
+        if (down>.02f) trim-=std::min(.12f,(down-.02f)*.8f)*slope[k]/.10f;
+        target=target*F(std::max(.55f,trim));
+    }
     return target>p(0x101c)?p(0x101c):std::max(k20,target);
 }
 
@@ -387,6 +406,15 @@ F Driver::plan() {
         F length=((v+future)*(v-future))*coeff;
         if (!cpu() && !kind) length+=v;
         length=length*std::max(F::raw(0x3dcccccc),int_to_f(q.brake_adjust)*F::raw(0x3c23d70a)+one);
+        if (race.ai_preset>0) {
+            static constexpr float base[]{.15f,.10f,.05f,.03f};
+            const int k=std::clamp(race.ai_preset,1,4)-1;
+            float add=base[k];
+            if (q.crest) add+=.08f;
+            if (q.slope<0.f) add+=.05f;
+            if (race.width<7.5f) add+=.05f;
+            length=length*(one+F(add));
+        }
         if (factor>one) length=length/factor;
         if (cpu() && !race.solo) {
             length+=int_to_f(h.byte(0x6a));
@@ -610,6 +638,16 @@ void Driver::pedals(int drive,bool slow,F error,F scale) {
         }
         ticks=std::min(ticks,6000);
         gas=gas*scale;
+        if (race.ai_preset>0) {
+            static constexpr float gas_cut[]{.20f,.16f,.12f,.10f};
+            const int k=std::clamp(race.ai_preset,1,4)-1;
+            const F lean=ee::abs(s(0x5ac));
+            const F high=limit((lean-F(.70f))/F(.35f),zero,one);
+            if (high>zero) {
+                gas=gas*(one-high*F(gas_cut[k]));
+                if (brake>zero) brake=brake*(one-high*F(.10f));
+            }
+        }
         // 436470 returns immediately for motorcycle layout.
     }
     if (b.tuning.byte(0x3977) && s(0x490)>zero && s.byte(0x540)>=2) {
@@ -693,7 +731,14 @@ void Driver::act(XY goal,F scale) {
     }
     target=limit(target,-p(0x58),p(0x58));
     if (kind==6) return stop(target);
-    if ((cpu() || kind) && (t.byte(2)<2 || state)) steer=approach(steer,target,d(0x60)*dt);
+    if ((cpu() || kind) && (t.byte(2)<2 || state)) {
+        F rate=d(0x60)*dt;
+        if (race.ai_preset>0) {
+            static constexpr float steer_rate[]{.62f,.72f,.82f,.90f};
+            rate=rate*F(steer_rate[std::clamp(race.ai_preset,1,4)-1]);
+        }
+        steer=approach(steer,target,rate);
+    }
     pedals(drive,slow,error,scale);
 }
 

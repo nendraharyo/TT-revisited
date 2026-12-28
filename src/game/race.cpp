@@ -690,6 +690,8 @@ class Race final:public TrackScreen {
             rules.slot_stagger=mod.slot_stagger;
         }
         if(quick_race) {
+            const bool ai_skill=!offer.game && !offer.demo && !offer.attract && !offer.replay;
+            rules.ai_preset=ai_skill?std::clamp(offer.ai_preset,0,4):0;
             // Quick Race owns the grid choice; [mod] only supplies the fine spacing.
             rules.motogp_grid=offer.standing;
             rules.pole_on_left=mod.pole_on_left;

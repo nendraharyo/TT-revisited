@@ -51,6 +51,7 @@ std::string compact_name(std::string name);
 
 struct Ride : RidePlan {
     std::shared_ptr<const online::Round> online;
+    int ai_preset = 0; // Quick Race AI Skill: 0 Vanilla, 1 Relaxed, 2 Balanced, 3 Competitive, 4 Pro
     std::function<void(std::string)> online_exit;
     bool demo=false,theater=false,attract=false,attract_dive=false,best_shot=false,replay_split=true;
     bool school_preview=false; // guide or last ride behind Quick, never a scored attempt

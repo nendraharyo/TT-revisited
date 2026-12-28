@@ -49,6 +49,10 @@ class Setup final : public Screen {
     std::vector<gt3r::PickerCourse> courses;
     std::vector<std::string> laps;
     const Bike& selected() const { return db->bikes[db->bike(offer.model)]; }
+    bool ai_skill_visible() const {
+        return !custom && !offer.game && offer.event.empty() && !offer.timed() && !offer.split() &&
+               offer.mode!=Mode::Duel;
+    }
 
     void grid() {
         offer.grid.clear();
@@ -90,6 +94,8 @@ class Setup final : public Screen {
         if(!custom) {
             app.config().set("ride","standing",offer.standing?"on":"off");
             app.config().set("ride","opponents",std::to_string(offer.opponents));
+            if(ai_skill_visible())
+                app.config().set("ride","ai_preset",std::to_string(offer.ai_preset));
         }
         app.save_config();
         app.push(std::move(race));
@@ -148,6 +154,10 @@ class Setup final : public Screen {
                     if(counts[i]==offer.opponents)selected=i;
                 }
                 rows.choice("Opponents",labels,selected,[this](size_t n){offer.opponents=counts[n];grid();});
+                if(ai_skill_visible())
+                    rows.choice("AI Skill",{"Vanilla","Relaxed","Balanced","Competitive","Pro"},
+                                size_t(std::clamp(offer.ai_preset,0,4)),
+                                [this](size_t i){offer.ai_preset=int(i);});
             }
             if (offer.opponents) {
                 for (size_t i=0;i<offer.grid.size();++i) {
@@ -168,6 +178,12 @@ public:
             if(const auto v=app.config().get("ride","standing")) offer.standing=(*v=="on"||*v=="1"||*v=="true");
             if(const auto v=app.config().get("ride","opponents")) {
                 try { offer.opponents=std::clamp(std::stoi(*v),0,24); } catch(...) {}
+            }
+            if(ai_skill_visible()) {
+                offer.ai_preset=2; // Balanced when the host has no saved choice yet
+                if(const auto v=app.config().get("ride","ai_preset")) {
+                    try { offer.ai_preset=std::clamp(std::stoi(*v),0,4); } catch(...) {}
+                }
             }
         }
         if(initial) { offer.model=initial->model; offer.paint=paint; }

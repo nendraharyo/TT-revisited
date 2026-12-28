@@ -45,6 +45,8 @@ struct Rules {
     void battle(int distance,int boost,int damage);
     int speed_kmh=70; // integer passed to 30BEE0 before the EE unit conversion
     bool standing=false, disqualify=false, challenge=false, strict_judgment=false;
+    // Quick Race AI Skill preset. Zero keeps the stock behaviour everywhere else.
+    int ai_preset=0;
     // [mod] MotoGP grid settings, filled from config.ini by Race::mount_field.
     bool motogp_grid=false, pole_on_left=true;
     int grid_size=0;

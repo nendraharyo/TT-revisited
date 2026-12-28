@@ -369,6 +369,7 @@ Start Session::start(size_t i,int& crossings,bool& behind) const {
 }
 
 void Session::rider(size_t i) {
+    field.bikes[i].ai_preset=cpu[i]?std::clamp(rules.ai_preset,0,4):0;
     field.bikes[i].configure(data,field.lines,cpu[i],rules.driver.read(),rules.course_experience);
 }
 void Session::seats(std::vector<RiderSetup> setup,fall::RecoveryClip clip) {
@@ -720,8 +721,14 @@ void Session::order() {
 void Session::adjust_pace() {
     if(rules.pace_mode<0 || rules.pace_mode>4 || rank.count<2)return;
     const auto scales=rank.pace(rules.pace,rules.pace_mode);
-    for(int i=0;i<rank.count;++i)
-        field.bikes[i].state.put(0x464,scales.factor[i]);
+    static constexpr float boost[]{1.02f,1.07f,1.10f,1.14f};
+    const int preset=rules.ai_preset>0?std::clamp(rules.ai_preset,1,4):0;
+    for(int i=0;i<rank.count;++i) {
+        F factor=scales.factor[i];
+        if(preset && field.bikes[i].ai_preset>0 && factor>F(boost[preset-1]))
+            factor=F(boost[preset-1]);
+        field.bikes[i].state.put(0x464,factor);
+    }
 }
 
 // 2E9578 and 3A1E40 take the same branch into 2FB768.

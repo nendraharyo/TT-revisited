@@ -197,6 +197,30 @@ void Machine::configure(const gt4r::course::AiData& data,const gt4r::sim::ai::Co
     const auto& choice=data.sets.at(cls);
     const Record set{choice?*choice:cls<2?road:race};
     auto setup=driver_setup(set,profile.read(),p,rules->tuning.read(),event,cpu);
+    if(cpu && ai_preset>0) {
+        // AI Skill: setup corner/brake/alongside plus the profile speed and
+        // corner-brake coefficients. The square roots keep the combined
+        // target at the measured preset value instead of squaring it.
+        static constexpr float corner[]{.88f,.94f,.98f,1.015f};
+        static constexpr float brake[]{.86f,.88f,.95f,1.00f};
+        static constexpr float alongside[]{.88f,.92f,.97f,1.00f};
+        const int k=std::clamp(ai_preset,1,4)-1;
+        const F pc=ee::sqrt(F(corner[k])),pb=ee::sqrt(F(brake[k]));
+        setup.corner=setup.corner*pc;
+        setup.brake=setup.brake*pb;
+        setup.alongside=setup.alongside*F(alongside[k]);
+        const F speed=F::raw(gt3r::rd32(setup.profile,4));
+        const F corner_brake=F::raw(gt3r::rd32(setup.profile,0));
+        gt3r::wr32(setup.profile,4,(speed*pc).bits);
+        gt3r::wr32(setup.profile,0,(corner_brake*pb).bits);
+    }
+    if(cpu) {
+        float width=0;
+        gt4r::course::Vec3 middle{};
+        const gt4r::course::Vec3 near{state(0).host(),state(8).host(),-state(4).host()};
+        if(lines.ground() && lines.ground()->track_middle(0.f,0,near,middle,&width) && width>0)
+            ai_width=width;
+    }
     profile.bytes=std::move(setup.profile);
     // 437A58 checks both pit lanes. 438C38 supplies no grid
     // target on a track with either lane missing (the circle).
@@ -261,6 +285,11 @@ void Machine::start_pace(int kmh,F length) {
     pace=limit=0;
     const auto s=state.read();
     if(!kmh || s.half(0x4cc)>0 || s.byte(0x487)!=1)return;
+    if(ai_preset>0) {
+        static constexpr float launch[]{.85f,.92f,.96f,1.00f};
+        kmh=int(float(kmh)*launch[std::clamp(ai_preset,1,4)-1]);
+        if(kmh<1)kmh=1;
+    }
     limit=kmh;
     const F until=length-s(0x4c4);
     const F three=ee::int_to_f(3*kmh)*F::raw(0x3e8e38e3);
@@ -336,7 +365,8 @@ void Machine::plan(const DriverFrame& x,unsigned kind) {
     const bool parked=s.bytes[0x487]==8 && !s.bytes[0x4dc];
     if(parked)s.put(0x534,0);
     const RaceDriver frame{b,profile.read(),x.lines,x.elapsed,0,false,event_setup && wear,
-                           x.front,x.rear,0,x.leader_speed,x.leader_contact};
+                           x.front,x.rear,0,x.leader_speed,x.leader_contact,
+                           false,ai_preset,ai_width};
     auto z=parked?idle_driver(frame):decide(frame);
     s.bytes=std::move(z.state);
     d.bytes=std::move(z.driver);

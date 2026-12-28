@@ -45,6 +45,8 @@ struct Machine {
     bool signal_pit=true; // conductor slot 51, false in License and Training
     bool inhibit_weight_shift=false; // C+20A35, independent of the rider's strict judgment
     int driver_grip=0; // signed extra grip, only under automatic control
+    int ai_preset=0; // CPU-only Quick Race preset; zero leaves the stock driver
+    float ai_width=7.f; // paved width at the start, used for narrow-track margin
     const BikeRules* rules=&default_rules();
     bool event_setup=true; // pre-event-equipment logs skipped wear on driver targets
     const Fields* wear=nullptr; // points to the session's event settings
