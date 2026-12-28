@@ -743,11 +743,11 @@ void Session::adjust_pace() {
     if(rank.count<2)return;
     if(rules.pace_mode<0 || rules.pace_mode>4) {
         // Quick Race has no event pace rows (pace_mode -1), so the stock
-        // rubber-band path is a no-op. Keep the AI pack together instead:
-        // ease the clean-air top three and ramp a chase boost for P4+.
+        // rubber-band path is a no-op. Keep the lead P1-P3 at or above 1.00
+        // per preset and ramp a chase boost for P4+ to hold a fair gap.
         if(rules.ai_preset<=0 || rules.playback || rules.disqualify ||
            rules.exercise() || rules.trial || rules.online) return;
-        static constexpr float lead[]{.99f,.985f,.98f,.975f};
+        static constexpr float lead[]{1.00f,1.005f,1.01f,1.015f};
         static constexpr float chase[]{.035f,.04f,.045f,.05f};
         const int k=std::clamp(rules.ai_preset,1,4)-1;
         const int leader=rank.order[0];

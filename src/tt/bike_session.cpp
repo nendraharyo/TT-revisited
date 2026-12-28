@@ -200,20 +200,19 @@ void Machine::configure(const gt4r::course::AiData& data,const gt4r::sim::ai::Co
     auto setup=driver_setup(set,profile.read(),p,rules->tuning.read(),event,cpu);
     if(cpu && ai_preset>0) {
         // AI Skill: setup corner/brake/alongside plus the profile speed and
-        // corner-brake coefficients. The square roots keep the combined
-        // target at the measured preset value instead of squaring it.
+        // corner-brake coefficients. Apply the preset multiplier directly:
+        // the sqrt damping is gone so the difference is fully felt.
         static constexpr float corner[]{.90f,.98f,1.035f,1.075f};
         static constexpr float brake[]{.91f,.975f,1.01f,1.025f};
         static constexpr float alongside[]{.91f,.97f,1.02f,1.04f};
         const int k=std::clamp(ai_preset,1,4)-1;
-        const F pc=ee::sqrt(F(corner[k])),pb=ee::sqrt(F(brake[k]));
-        setup.corner=setup.corner*pc;
-        setup.brake=setup.brake*pb;
+        setup.corner=setup.corner*F(corner[k]);
+        setup.brake=setup.brake*F(brake[k]);
         setup.alongside=setup.alongside*F(alongside[k]);
         const F speed=F::raw(gt3r::rd32(setup.profile,4));
         const F corner_brake=F::raw(gt3r::rd32(setup.profile,0));
-        gt3r::wr32(setup.profile,4,(speed*pc).bits);
-        gt3r::wr32(setup.profile,0,(corner_brake*pb).bits);
+        gt3r::wr32(setup.profile,4,(speed*F(corner[k])).bits);
+        gt3r::wr32(setup.profile,0,(corner_brake*F(brake[k])).bits);
     }
     if(cpu) {
         float width=0;
@@ -367,7 +366,7 @@ void Machine::plan(const DriverFrame& x,unsigned kind) {
     if(parked)s.put(0x534,0);
     const RaceDriver frame{b,profile.read(),x.lines,x.elapsed,0,false,event_setup && wear,
                            x.front,x.rear,0,x.leader_speed,x.leader_contact,
-                           false,ai_preset,ai_width,x.race_start,x.lane};
+                           false,ai_preset,ai_width,x.race_start,x.lane,x.edges};
     auto z=parked?idle_driver(frame):decide(frame);
     s.bytes=std::move(z.state);
     d.bytes=std::move(z.driver);
@@ -504,7 +503,40 @@ void Machine::distance(const RoadGround& road) {
     s.put(0x4c4,road.course_distance(pos.data(),int(s.read().word(0x4c8))));
 }
 
-Field::Field(const gt4r::course::Runway& road):ground(road),walls(road,ground),length(road.length) {}
+Field::Field(const gt4r::course::Runway& road):ground(road),walls(road,ground),length(road.length) {edges.reset(ground,length);}
+
+void TrackEdges::reset(const RoadGround& road,float lap) {
+    ground=&road;
+    length=lap>0?lap:0;
+    const size_t n=length>0?size_t(length/step)+1:0;
+    cells.assign(n,Sample{});
+    budget=0;
+}
+
+const TrackEdges::Sample& TrackEdges::sample(float station,float nearX,float nearY,float nearZ) {
+    static const Sample missing{};
+    if (!ground || length<=0 || cells.empty()) return missing;
+    float v=station-length*std::floor(station/length);
+    size_t i=size_t(v/step);
+    if (i>=cells.size()) i=cells.size()-1;
+    auto& c=cells[i];
+    if (c.ready) return c;
+    if (budget<=0) return missing;
+    c.ready=true;
+    --budget;
+    float at=(float(i)+.5f)*step;
+    if (at>=length) at-=length;
+    const gt4r::sim::Vec3 near{nearX,nearY,nearZ};
+    gt4r::sim::Vec3 middle{};
+    float width=0.f;
+    if (ground->track_middle(at,0,near,middle,&width) && width>1.f) {
+        c.valid=true;
+        c.midX=middle.x;
+        c.midZ=middle.z;
+        c.width=width;
+    }
+    return c;
+}
 
 void Field::course(const gt4r::course::AiData& data) {
     gt4r::sim::ai::Tables t{};
@@ -622,13 +654,17 @@ void Field::tick(std::span<const PadFrame> frames) {
     for(auto& b:bikes) if(b.ai_preset>0) any_ai=true;
     // Publish this tick's lateral gaps/rates before Driver::run() so the AI
     // sees fresh traffic instead of last tick's matrix. Vanilla skips it.
-    if(any_ai) near();
+    if(any_ai) {
+        near();
+        edges.begin_tick();
+    }
     static constexpr u32 start_guard[]{1080,1020,960,900};
     for(size_t i=0;i<bikes.size();++i) {
         auto& b=bikes[i];
         const auto id=b.driver.bytes[0x51];
         const auto& body=bodies[i];
         DriverFrame x{lines,ground,int(steps*50/3),body.front!=0,body.rear!=0,{},{}};
+        x.edges=&edges;
         if(id<bikes.size()) x.leader_speed=speed[id],x.leader_contact=bikes[id].driver(0x44);
         if(mass_start && b.ai_preset>0) {
             const int k=std::clamp(b.ai_preset,1,4)-1;

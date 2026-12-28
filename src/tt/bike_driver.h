@@ -1,5 +1,7 @@
 #pragma once
 
+#include <vector>
+
 #include "tt/bike_motion.h"
 #include "gt4r/sim/ai/course_lines.h"
 
@@ -16,6 +18,20 @@ struct DriverSetup {
 };
 void apply_driver_event(DriverSetup& setup, Record event, unsigned cls);
 DriverSetup driver_setup(Record set, Record previous, Record parameters, Record settings, Record event, bool apply_event);
+struct TrackEdges {
+    struct Sample {
+        bool ready=false, valid=false;
+        float midX=0, midZ=0, width=0;
+    };
+    static constexpr float step=4.f;
+    const gt4r::sim::RoadGround* ground=nullptr;
+    float length=0;
+    std::vector<Sample> cells;
+    int budget=0;
+    void reset(const gt4r::sim::RoadGround& road,float lap);
+    void begin_tick() {budget=1;}
+    const Sample& sample(float station,float nearX,float nearY,float nearZ);
+};
 struct RaceDriver {
     Input bike;
     Record profile; // C+240FC table, indexed by F+460
@@ -29,6 +45,7 @@ struct RaceDriver {
     float width=7.f;
     bool race_start=false;
     float lane=0.f;
+    TrackEdges* edges=nullptr;
 };
 
 struct Decision {

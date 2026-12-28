@@ -36,6 +36,7 @@ struct DriverFrame {
     F leader_speed, leader_contact;
     bool race_start=false;
     float lane{}; // grid lane to hold while race_start is active
+    TrackEdges* edges=nullptr;
 };
 struct Machine {
     BikeParameters params;
@@ -77,6 +78,7 @@ struct Field {
     gt4r::sim::collide::Walls walls;
     gt4r::sim::ai::CourseLines lines;
     float length;
+    TrackEdges edges;
     bool ghost_slot=false;
     bool mass_start=false; // standing start with close-racing AI guard enabled
     unsigned no_contact=0; // high-latency online entries, one bit per bike

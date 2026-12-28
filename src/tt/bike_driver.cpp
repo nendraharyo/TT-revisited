@@ -353,10 +353,10 @@ F Driver::speed(const ai::LinePoint& a) {
     if (!p.byte(0xfdc+surf)) factor=factor*curve(t,0x158,p(0x45c),0x5863a8);
     F target=factor*corner+offset;
     if (race.ai_preset>0 && target>zero) {
-        static constexpr float off[]{.10f,.08f,.06f,.04f};
-        static constexpr float crest[]{.90f,.92f,.94f,.96f};
-        static constexpr float narrow[]{.05f,.04f,.03f,.02f};
-        static constexpr float slope[]{.06f,.05f,.04f,.03f};
+        static constexpr float off[]{.10f,.04f,.025f,.015f};
+        static constexpr float crest[]{.90f,.95f,.97f,.985f};
+        static constexpr float narrow[]{.05f,.02f,.012f,.008f};
+        static constexpr float slope[]{.06f,.025f,.015f,.01f};
         const int k=std::clamp(race.ai_preset,1,4)-1;
         float trim=1.f;
         F lx{},ly{},lh{};
@@ -549,20 +549,16 @@ Driver::XY Driver::aim() {
             const bool ahead=rate>F(.02f) && front>zero && front<=out.look+F(3);
             F limL=std::max(zero,F(race.width)*half-F(.5f));
             F limR=limL;
-            if (const auto* g=race.course.ground()) {
+            const float rx=s(0x18).host(),ry=s(0x1c).host();
+            const float len=std::sqrt(rx*rx+ry*ry);
+            if (len>1e-4f && race.edges) {
                 const F px=x+goal.x,py=y+goal.y;
-                const float rx=s(0x18).host(),ry=s(0x1c).host();
-                const float len=std::sqrt(rx*rx+ry*ry);
-                if (len>1e-4f) {
-                    const gt4r::sim::Vec3 near{px.host(),s(8).host(),-py.host()};
-                    gt4r::sim::Vec3 mid,left,right;
-                    float width=0.f;
-                    if (g->track_middle((s(0x4c4)+out.look).host(),0,near,mid,&width,&left,&right) && width>1.f) {
-                        const float rel=((px.host()-mid.x)*rx+(py.host()+mid.z)*ry)/len;
-                        const float edge=width*0.5f-0.4f;
-                        limR=F(std::max(0.f,edge-rel));
-                        limL=F(std::max(0.f,edge+rel));
-                    }
+                const auto& e=race.edges->sample((s(0x4c4)+out.look).host(),px.host(),s(8).host(),-py.host());
+                if (e.valid && e.width>1.f) {
+                    const float rel=((px.host()-e.midX)*rx+(py.host()+e.midZ)*ry)/len;
+                    const float edge=e.width*0.5f-0.4f;
+                    limR=F(std::max(0.f,edge-rel));
+                    limL=F(std::max(0.f,edge+rel));
                 }
             }
             F wanted=race.race_start?F(race.lane):offset;
