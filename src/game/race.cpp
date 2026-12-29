@@ -644,6 +644,9 @@ class Race final:public TrackScreen {
         if(!offer.online && !offer.replay && !offer.demo && !editor) {
             recording=std::make_shared<RideLog>();
             recording->plan=offer;
+            const auto& r=race->rules;
+            recording->mod_meta=tt::game::ModMeta{r.ai_preset,r.motogp_grid,r.pole_on_left,
+                                                  r.row_spacing,r.slot_stagger};
         }
         best_page.reset();
         thumbnail=false;
@@ -705,10 +708,20 @@ class Race final:public TrackScreen {
             rules.row_spacing=mod.row_spacing;
             rules.slot_stagger=mod.slot_stagger;
         }
+        // A recorded large-grid race carries its own spacing and AI preset.
+        // Replaying an older file without TTM1 keeps the legacy defaults.
+        if(offer.replay && offer.replay->mod_meta) {
+            const auto& m=*offer.replay->mod_meta;
+            rules.ai_preset=std::clamp(m.ai_preset,0,4);
+            rules.motogp_grid=m.motogp_grid;
+            rules.pole_on_left=m.pole_on_left;
+            rules.row_spacing=m.row_spacing;
+            rules.slot_stagger=m.slot_stagger;
+        }
         const bool race_mod=!quick_race && mod.enabled && !rules.disqualify && !rules.exercise() &&
             (!rules.trial || rules.practice) && !offer.online && !offer.split() && !offer.photo;
         const bool split_ai=mod.enabled && mod.split_battle_ai && offer.split() && !rules.exercise();
-        const bool mod_field=(race_mod || split_ai) && mod.grid_size>0;
+        const bool mod_field=(race_mod || split_ai) && mod.grid_size>0 && !offer.replay;
         if(offer.online)offer.online->prepare(rules);
         const auto base="crs/"+offer.track;
         riders.clear();
@@ -1010,15 +1023,27 @@ class Race final:public TrackScreen {
         if(resumed_file)SuspendedRace::remove_if_current(host,*resumed_file);
         resumed_file.reset();
     }
+    static constexpr int kCustomResultsPage=8;
+    int results_page=0;
+    bool use_custom_results_panel() const {
+        return race && race->rank.count>6;
+    }
+    void reset_custom_results_page() {
+        results_page=0;
+        if(!race)return;
+        for(int j=0;j<race->rank.count;++j)
+            if(race->rank.order[j]<players()){results_page=j/kCustomResultsPage;break;}
+    }
     void finish() {
         end_suspended_run();
         stage=Stage::Finished;
         rows.selected=0;
         quiet();
         store_result();
+        reset_custom_results_page();
         const auto& r=race->rules;
         const auto& e=race->entries[0];
-        if(save_error.empty() && !offer.demo) {
+        if(save_error.empty() && !offer.demo && !use_custom_results_panel()) {
             try {results=std::make_unique<Results>(host,hud.hud(),*race,offer,list);}
             catch(const std::exception& ex){LOG_WARN("Results: %s",ex.what());}
         }
@@ -1255,13 +1280,19 @@ class Race final:public TrackScreen {
         }
         if(!save_error.empty())rows.action("Retry save","","save",[this]{store_result();});
         if(stage==Stage::Finished) {
-            rows.action(offer.championship?"Next round":"Continue","","return",[this]{after_results();});
+            const bool replay=recording && !recording->steps.empty() && !race->entries[0].failed &&
+                !offer.demo && !offer.replay &&
+                (offer.mode==Mode::Single || offer.mode==Mode::Duel ||
+                 offer.mode==Mode::Championship || offer.split() || offer.photo);
+            if(replay)rows.action("Replay","","watch again",[this]{after_results();});
+            rows.action(offer.championship?"Next round":"Continue","","return",[this]{keep();leave();});
         }
         if(offer.can_restart() && (stage!=Stage::Finished || !offer.championship))
             rows.action("Restart","","ride again",[this]{retry();});
         if(stage==Stage::Paused && can_suspend())
             rows.action("Suspend and exit","","save race",[this]{suspend_run();});
         if(stage==Stage::Paused)rows.action("Exit","","back",[this]{exit_pause();});
+        if(stage==Stage::Finished)rows.action("Exit","","leave",[this]{keep();leave(true);});
     }
     void best_shots(App& app,double dt) {
         if(!best_page) {
@@ -1440,7 +1471,9 @@ class Race final:public TrackScreen {
             return;
         }
         if(!offer.demo && race->result_step && !race->rules.disqualify) {
-            if(results)results->follow(*race,list);
+            if(use_custom_results_panel()) {
+                if(race->done && stage!=Stage::Finished)finish();
+            } else if(results)results->follow(*race,list);
             else {
                 try {results=std::make_unique<Results>(host,hud.hud(),*race,offer,list);}
                 catch(const std::exception& ex){LOG_WARN("Results: %s",ex.what());return finish();}
@@ -1509,15 +1542,15 @@ class Race final:public TrackScreen {
                 else lod=d<9.f?0:d<26.f?1:2;
                 lens.forced=std::max(lens.forced,lod);
             }
-            // Own bike skins every frame. Riders under 25 m alternate
-            // 1-in-2 and 25-45 m 1-in-4. Beyond 45 m freeze only the local
-            // pose skin; show_riders() still refreshes origin every frame
-            // so the rider stays anchored to the live body_matrix.
+            // Own bike skins every frame.  Riders throttle pose updates
+            // more gently with distance (throttle 1/2/4/6) and never enter
+            // a permanent freeze.  The first frame after a cull forces a
+            // refresh so a returning CPU is not stuck in its last pose.
+            const bool force_pose=rider_lod[i]<0;
             bool stale=false;
-            if(tuned && !own) {
-                if(dist2>2025.f)stale=true;
-                else if(dist2>625.f)stale=(render_frame%4)!=0;
-                else stale=(render_frame%2)!=0;
+            if(tuned && !own && !force_pose) {
+                const int stride=dist2>8100.f?6:dist2>2025.f?4:dist2>625.f?2:1;
+                stale=((frame+int(i))%stride)!=0;
             }
             const bool shadow_near=!tuned || own || rank[i]<3;
             const bool blur_near=!tuned || own || rank[i]<3;
@@ -1525,21 +1558,22 @@ class Race final:public TrackScreen {
             if(network && network->session.result(int(i)).out)continue;
             auto& rider=*riders[i];
             auto& previous=track_view->last_body.at(i);
-            // Draw-distance cull: stop rendering far CPUs past 140 m.
-            if(tuned && !own && dist2>19600.f) {previous.reset();continue;}
-            // Conservative frustum cull for distant CPUs: no add, pose,
-            // skinning or item references at all while fully off-screen.
-            if(tuned && !own && dist2>900.f) {
+            // Draw-distance cull: stop rendering far CPUs past 300 m.
+            if(tuned && !own && dist2>90000.f) {rider_lod[i]=-1;previous.reset();continue;}
+            // Reset the posed flag after a cull so the first visible frame
+            // rebuilds the skin.  The frustum test only applies beyond 60 m
+            // and uses a wide margin to stop CPUs popping while on screen.
+            if(tuned && !own && dist2>3600.f) {
                 const auto& m=rider.body_matrix;
                 const float x=m.at(0,3),y=m.at(1,3),z=m.at(2,3);
                 const float cw=clip.at(3,0)*x+clip.at(3,1)*y+clip.at(3,2)*z+clip.at(3,3);
-                bool out=cw<-3.f;
+                bool out=cw<-10.f;
                 if(cw>.001f) {
                     const float cx=clip.at(0,0)*x+clip.at(0,1)*y+clip.at(0,2)*z+clip.at(0,3);
                     const float cy=clip.at(1,0)*x+clip.at(1,1)*y+clip.at(1,2)*z+clip.at(1,3);
-                    out=out || std::abs(cx)>cw*1.8f || std::abs(cy)>cw*1.8f;
+                    out=out || std::abs(cx)>cw*3.f || std::abs(cy)>cw*3.f;
                 }
-                if(out) {previous.reset();continue;}
+                if(out) {rider_lod[i]=-1;previous.reset();continue;}
             }
             const Uint64 add_start=SDL_GetTicksNS();
             const auto chosen=rider.add(items,race->field.bikes[i],own?camera:-1,own && pose.body_hidden,
@@ -2034,6 +2068,16 @@ public:
                 return;
             }
             if(stage==Stage::Paused && app.menu().pressed(PadButton::Start))return resume();
+            if(use_custom_results_panel() && !results && (stage==Stage::Finished || stage==Stage::Paused)) {
+                const int pages=(race->rank.count+kCustomResultsPage-1)/kCustomResultsPage;
+                const auto& m=app.menu();
+                const bool left=m.pressed(PadButton::L1) || (stage!=Stage::Paused && m.pressed(PadButton::Left));
+                const bool right=m.pressed(PadButton::R1) || (stage!=Stage::Paused && m.pressed(PadButton::Right));
+                if(pages>1) {
+                    if(left)results_page=std::max(0,results_page-1);
+                    if(right)results_page=std::min(pages-1,results_page+1);
+                }
+            }
             menu();
             rows.update(app);
             return;
@@ -2166,49 +2210,60 @@ public:
             return draw_song(host,ui,true);
         }
         const bool paused=stage==Stage::Paused;
-        const float x=w*.5f-158,y=h*.5f-124;
+        const float pw=600,ph=304;
+        const float x=w*.5f-pw*.5f,y=h*.5f-ph*.5f;
         ui.fill(0,0,w,h,{0,0,0,124});
-        ui.fill_round(x,y,316,248,9,{16,21,30,235});
+        ui.fill_round(x,y,pw,ph,9,{16,21,30,235});
         ui.text_big(x+12,y+10,paused?"PAUSED":"RESULTS",2);
-        ui.text_right(x+304,y+13,Ui::elide(title,180),colors::kDim);
-        ui.fill(x,y+34,316,2,colors::kAccent);
+        ui.text_right(x+358,y+13,Ui::elide(title,180),colors::kDim);
+        ui.fill(x,y+34,pw,2,colors::kAccent);
         float at=y+44;
+        const int total=race->rank.count;
+        const int pages=std::max(1,(total+kCustomResultsPage-1)/kCustomResultsPage);
+        const int page=std::clamp(results_page,0,pages-1);
+        const int first=page*kCustomResultsPage,last=std::min(total,first+kCustomResultsPage);
+        if(!paused && !result_label.empty()) {
+            ui.text(x+14,at,result_label,race->entries[0].failed?colors::kBad:colors::kAccent);
+            at+=18;
+        }
+        if(pages>1) {
+            ui.text_center_in(x+8,350,at,"L1 / R1   Page "+std::to_string(page+1)+"/"+std::to_string(pages)+"   Left / Right",colors::kDim);
+            at+=16;
+        }
+        const float rows_top=at;
+        for(int j=first;j<last;++j) {
+            const auto index=race->rank.order[j];
+            const auto& e=race->entries[index];
+            const auto color=index<players()?colors::kAccent:colors::kText;
+            ui.text(x+14,at,std::to_string(e.place),color);
+            ui.text(x+38,at,Ui::elide(list[index]->short_name,200),color);
+            ui.text_right(x+358,at,e.failed?"Failed":e.time?duration(index==0?race->result_time():e.time):"Racing",color);
+            at+=17;
+        }
+        at=rows_top+kCustomResultsPage*17+2;
         if(!paused) {
-            if(!result_label.empty()) {
-                ui.text(x+14,at,result_label,race->entries[0].failed?colors::kBad:colors::kAccent);
-                at+=18;
-            }
-            for(int j=0;j<race->rank.count;++j) {
-                const auto index=race->rank.order[j];
-                const auto& e=race->entries[index];
-                const auto color=index<players()?colors::kAccent:colors::kText;
-                ui.text(x+14,at,std::to_string(e.place),color);
-                ui.text(x+34,at,Ui::elide(list[index]->short_name,186),color);
-                ui.text_right(x+300,at,e.failed?"Failed":e.time?duration(index==0?race->result_time():e.time):"Racing",color);
-                at+=17;
-            }
             if(race->entries[0].best && !race->rules.targets[2]) {
                 ui.text(x+14,at,"Best lap");
-                ui.text_right(x+300,at,duration(race->entries[0].best));
-                at+=18;
+                ui.text_right(x+358,at,duration(race->entries[0].best));
+                at+=16;
             }
             if(!prize.bikes.empty()) {
-                ui.text(x+14,at,Ui::elide("Won  "+db->bikes[db->bike(prize.bikes[0])].short_name,282),colors::kAccent);
-                at+=17;
+                ui.text(x+14,at,Ui::elide("Won  "+db->bikes[db->bike(prize.bikes[0])].short_name,330),colors::kAccent);
+                at+=15;
             }
             if(!prize.gear.empty()) {
                 ui.text(x+14,at,std::to_string(prize.gear.size())+" new items of gear",colors::kAccent);
-                at+=17;
+                at+=15;
             }
-            at+=4;
+            at+=2;
         }
         if(!save_error.empty()) {
-            ui.text(x+12,at,Ui::elide("Save failed  "+save_error,294),colors::kBad);
+            ui.text(x+12,at,Ui::elide("Save failed  "+save_error,340),colors::kBad);
             at+=16;
         }
         menu();
-        rows.render(ui,{x+8,at,300,y+225-at});
-        ui.text_center(y+232,"{Cross}  Select    {Triangle}  Back",colors::kDim);
+        rows.render(ui,{x+376,y+48,208,y+ph-24-(y+48)});
+        ui.text_center(y+ph-12,"{Cross}  Select    {Triangle}  Back",colors::kDim);
     }
 };
 } // namespace

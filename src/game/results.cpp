@@ -31,11 +31,6 @@ Results::Results(App& app,RaceHud& display,const tt::race::Session& race,const R
         first_round=championship && std::all_of(before.begin(),before.end(),[](int v){return v==0;});
         board.begin(bikes.size(),0,{hud.word("WordOfLap"),hud.word("WordOfLaps"),hud.word("Running")});
         follow(race,bikes);
-        // Open on the page holding the player's row (final order at this point).
-        for(size_t k=0;k<rows.size();++k)if(displayed(k).bike==0) {
-            page_=k/kPageSize;
-            break;
-        }
     }
     const string path=school||challenge?"menu/"+menu_language(*app.db())+"/result_license.strb":"menu/common/result.strb";
     movie=std::make_shared<const Movie>(Movie::parse(required(*host.vfs(),path)));
@@ -61,17 +56,6 @@ string Results::points(int n,bool add)const {
     if(auto p=s.find("%c");p!=string::npos)s[p]=add?'+':' ',s.erase(p+1,1);
     s.replace(s.find("%d"),2,std::to_string(n));
     return s;
-}
-
-// The movie reuses its row widgets; mark the newly shown rows changed so their
-// scripts refresh name/time instead of keeping the previous page's text.
-void Results::set_page(size_t page) {
-    const size_t count=page_count();
-    page%=count;
-    if(page==page_)return;
-    page_=page;
-    const size_t end=std::min(rows.size(),(page_+1)*kPageSize);
-    for(size_t i=page_*kPageSize;i<end;++i)rows[i].changed=true;
 }
 
 // 37F790 and 37F860 change the bike ID (+374) alongside the name.
@@ -121,24 +105,21 @@ Results::V Results::call(string op,const std::vector<V>& args) {
             }
         }
         if(op=="GETPOINT") {
-            const int row=args.empty()?-1:tt::race::point_row(args[0].to_string());
-            const size_t i=row<0?rows.size():slot(size_t(row));
-            if(i>=rows.size())return V::string({});
+            const int i=args.empty()?-1:tt::race::point_row(args[0].to_string());
+            if(i<0 || size_t(i)>=rows.size())return V::string({});
             // 37F72C reads the separate +398 field. The ranking transition
             // rewrites only +378 (CB_GETTIME), leaving +398 in add order.
             if(!phase)return V::string({});
             return V::string(phase>=2?points(rows[previous_order[i]].points,false):
-                points(tour::Championship::points_for(int(i)+1),true));
+                points(tour::Championship::points_for(i+1),true));
         }
     }
     const int i=args.empty()?-1:int(args.front().to_number());
-    const size_t at=i>=0?slot(size_t(i)):rows.size();
-    Row* row=i>=0 && at<rows.size()?&displayed(at):nullptr;
+    Row* row=i>=0 && size_t(i)<rows.size()?&displayed(i):nullptr;
     if(op=="CB_ISVISIBLE")return V::boolean(row);
     if(op=="CB_STABLE")return V::boolean(row && std::exchange(row->changed,false));
     if(op=="CB_PLAYERRANK") {
-        for(size_t k=0;k<rows.size();++k)if(displayed(k).bike==0)
-            return V::number(k/kPageSize==page_?k-page_*kPageSize:kPageSize);
+        for(size_t k=0;k<rows.size();++k)if(displayed(k).bike==0)return V::number(k);
         return V::number(0);
     }
     if(op=="CB_GETNAME")return V::string(row?row->name:string{});
@@ -157,12 +138,7 @@ std::string Results::step(double dt) {
     if(!player)return {};
     const auto& m=host.menu();
     if(m.vertical())player->key(m.vertical()<0?0x26:0x28);
-    const size_t pages=page_count();
-    if(pages>1) {
-        int turn=(m.pressed(PadButton::R1)?1:0)-(m.pressed(PadButton::L1)?1:0);
-        if(!turn)turn=m.horizontal();
-        if(turn)set_page((page_+(turn>0?1:pages-1))%pages);
-    } else if(m.horizontal())player->key(m.horizontal()<0?0x25:0x27);
+    if(m.horizontal())player->key(m.horizontal()<0?0x25:0x27);
     if(m.pressed(PadButton::Cross))player->key(0x20);
     if(m.pressed(PadButton::Triangle))player->key(0x1b);
     RaceHud::point_movie(host,*player);
@@ -213,10 +189,8 @@ void Results::models(Ui& ui,std::span<const RaceHud::MovieExternal> ext,
         if(!box.name.starts_with("_EXT_CARICON"))continue;
         int i=0;
         std::from_chars(box.name.data()+12,box.name.data()+box.name.size(),i);
-        if(i<1 || size_t(i)>kPageSize)continue;
-        const size_t at=slot(size_t(i-1));
-        if(at>=rows.size())continue;
-        const auto& visual=*bikes.at(displayed(at).bike);
+        if(i<1 || size_t(i)>rows.size())continue;
+        const auto& visual=*bikes.at(displayed(i-1).bike);
         const auto parts=visual.model.transforms();
         Items item;
         for(int part=0;part<Motorcycle::Brake;++part)if(visual.pieces[part])

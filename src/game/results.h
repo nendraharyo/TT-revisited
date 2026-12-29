@@ -10,8 +10,6 @@ class Results {
     using Player=gt4r::race::StrobePlayer;
     using Movie=gt4r::race::StrobeMovie;
     using V=Player::Value;
-    static constexpr size_t kPageSize=10;
-    size_t page_=0;
     struct Row {
         int bike;
         int place,points;
@@ -37,9 +35,6 @@ class Results {
     V call(std::string op,const std::vector<V>& args);
     std::string points(int n,bool add)const;
     Row& displayed(size_t index);
-    size_t slot(size_t index)const{return page_*kPageSize+index;}
-    size_t page_count()const{return rows.size()>kPageSize?(rows.size()+kPageSize-1)/kPageSize:1;}
-    void set_page(size_t page);
     void load_trophy();
     void models(Ui&,std::span<const RaceHud::MovieExternal>,const std::vector<std::unique_ptr<BikeVisual>>&,render::DrawOptions);
 public:

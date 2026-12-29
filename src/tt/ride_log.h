@@ -87,10 +87,19 @@ struct RidePlan {
     bool allows_lap_ghost() const {return timed() && grid.empty() && !photo;}
 };
 
+// Large-grid Quick Race rules needed to reproduce a replay exactly. Older
+// files have no TTM1 section and keep their original playback defaults.
+struct ModMeta {
+    int ai_preset=0;
+    bool motogp_grid=false, pole_on_left=true;
+    float row_spacing=9.f, slot_stagger=2.f;
+};
+
 class GhostLap;
 struct RideLog {
     using File=gt4r::race::ReplayFile;
     static constexpr gt3r::u32 kSetup=0x31535454, kPads=0x31505454, kGhost=0x31475454; // TTS1, TTP1, TTG1
+    static constexpr gt3r::u32 kModMeta=0x314d5454; // TTM1: large-grid playback parity
     // Sparse zero-based input indices with an extra pair of wheel
     // draws at the line. Older solo files have no TTW1 chunk.
     static constexpr gt3r::u32 kWheels=0x31575454;
@@ -104,6 +113,7 @@ struct RideLog {
         bool ghost_advance=false;
     };
     RidePlan plan;
+    std::optional<ModMeta> mod_meta;
     std::vector<Step> countdown, steps;
     gt3r::u32 time=0, best=0;
     size_t first=0,last=0; // input boundaries of the best lap, half-open

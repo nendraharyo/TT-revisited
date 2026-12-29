@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <sstream>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 
 namespace tt::game {
@@ -391,6 +392,20 @@ RideLog::File RideLog::file(const tour::Events& events,bool ghost)const {
     for(size_t i=1;i<f.cars.size();++i)if(auto& suit=p.rider_gear[i-1])outfit(d,pack(i),*suit);
     const auto text=d.serialize();
     f.other.emplace_back(kSetup,Bytes(text.begin(),text.end()));
+    if(mod_meta && (mod_meta->ai_preset || mod_meta->motogp_grid || !mod_meta->pole_on_left ||
+                    mod_meta->row_spacing!=9.f || mod_meta->slot_stagger!=2.f)) {
+        Bytes meta(12,0);
+        meta[0]=1;
+        meta[1]=u8(std::clamp(mod_meta->ai_preset,0,4));
+        meta[2]=mod_meta->motogp_grid;
+        meta[3]=mod_meta->pole_on_left;
+        u32 bits=0;
+        std::memcpy(&bits,&mod_meta->row_spacing,4);
+        wr32(meta,4,bits);
+        std::memcpy(&bits,&mod_meta->slot_stagger,4);
+        wr32(meta,8,bits);
+        f.other.emplace_back(kModMeta,std::move(meta));
+    }
     if(ghost)f.other.emplace_back(kGhost,Bytes{1});
     if(replay_ghost) {
         check(has_lap() && replay_ghost->lap==lap() && first && p.allows_lap_ghost() && !p.solo_recording &&
@@ -581,6 +596,19 @@ RideLog RideLog::read(const tour::Events& book,const File& f) {
         check(!prep || !step.reset);
         log.countdown.insert(log.countdown.end(),prep,step);
         log.steps.insert(log.steps.end(),count-prep,step);
+    }
+    if(const auto* meta=f.section(kModMeta)) {
+        check(meta->size()==12 && (*meta)[0]==1 && (*meta)[1]<=4 &&
+              (*meta)[2]<=1 && (*meta)[3]<=1);
+        ModMeta m;
+        m.ai_preset=(*meta)[1];
+        m.motogp_grid=(*meta)[2];
+        m.pole_on_left=(*meta)[3];
+        std::memcpy(&m.row_spacing,meta->data()+4,4);
+        std::memcpy(&m.slot_stagger,meta->data()+8,4);
+        check(std::isfinite(m.row_spacing) && m.row_spacing>=1.f && m.row_spacing<=30.f &&
+              std::isfinite(m.slot_stagger) && m.slot_stagger>=0.f && m.slot_stagger<=15.f);
+        log.mod_meta=m;
     }
     check(log.steps.size()==n && (!f.section(kGhost) || log.has_lap()));
     if(const auto* start=f.section(kGhostStart)) {

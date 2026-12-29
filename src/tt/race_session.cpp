@@ -370,7 +370,8 @@ Start Session::start(size_t i,int& crossings,bool& behind) const {
 }
 
 void Session::rider(size_t i) {
-    const bool ai_ok=!rules.playback && !rules.disqualify && !rules.exercise();
+    const bool ai_ok=!rules.disqualify && !rules.exercise() && !rules.trial &&
+        !rules.school_preview && rules.ai_preset>0;
     field.bikes[i].ai_preset=cpu[i] && ai_ok?std::clamp(rules.ai_preset,0,4):0;
     field.bikes[i].configure(data,field.lines,cpu[i],rules.driver.read(),rules.course_experience);
 }
@@ -415,8 +416,9 @@ void Session::place_rider(size_t i) {
 // and the bike body missed. Launch starts on the next rider tick.
 void Session::move_riders() {
     if(mounts.empty())return;
-    // Large-grid tuning: only >6 riders, never replay or judged events.
-    const bool tuned=mounts.size()>6 && !rules.playback && !rules.disqualify &&
+    // Large-grid tuning: only >6 riders, never judged events. Replay uses
+    // the same reduction as the live recording so far CPU riders stay in sync.
+    const bool tuned=mounts.size()>6 && !rules.disqualify &&
                       !rules.judge.any() && !rules.exercise() && !rules.school_preview;
     const auto& focus=field.bikes[0].state.read();
     for(size_t i=0;i<mounts.size();++i) {
@@ -534,7 +536,7 @@ void Session::begin(bool demo) {
     // School reuses this session when moving between the menu and race.
     field.ghost_slot=rules.ghost_wheels();
     exercise_demo=demo && rules.exercise();
-    field.mass_start=rules.standing && !rules.playback && !rules.disqualify &&
+    field.mass_start=rules.standing && rules.motogp_grid && !rules.disqualify &&
         !rules.exercise() && !rules.trial && !demo;
     signals={}; // RaceCourse 34A7D0
     splits={};
@@ -758,7 +760,7 @@ void Session::adjust_pace() {
         // Quick Race has no event pace rows (pace_mode -1), so the stock
         // rubber-band path is a no-op. Every grid slot gets its preset base
         // pace (front fastest), then every chaser stacks a ramp boost on top.
-        if(rules.ai_preset<=0 || rules.playback || rules.disqualify ||
+        if(rules.ai_preset<=0 || rules.disqualify ||
            rules.exercise() || rules.trial || rules.online) return;
         static constexpr float lead[]{1.00f,1.005f,1.01f,1.015f};
         static constexpr float chase[]{.035f,.04f,.045f,.05f};
