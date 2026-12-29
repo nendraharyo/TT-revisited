@@ -1500,31 +1500,32 @@ class Race final:public TrackScreen {
             auto lens=view;
             lens.limit=BikeDetail::threshold(F(view.limit),own).host();
             if(tuned && !own) {
-                // 2.5 m hysteresis around the 16 m and 48 m LOD switches.
+                // Hysteresis around the 10 m and 28 m LOD switches.
                 const float d=std::sqrt(dist2);
                 int& lod=rider_lod[i];
-                if(lod<0)lod=d>48.f?2:d>16.f?1:0;
-                else if(lod==0)lod=d>50.5f?2:d>18.5f?1:0;
-                else if(lod==1)lod=d>50.5f?2:d<13.5f?0:1;
-                else lod=d<13.5f?0:d<45.5f?1:2;
+                if(lod<0)lod=d>28.f?2:d>10.f?1:0;
+                else if(lod==0)lod=d>30.f?2:d>11.f?1:0;
+                else if(lod==1)lod=d<9.f?0:d>30.f?2:1;
+                else lod=d<9.f?0:d<26.f?1:2;
                 lens.forced=std::max(lens.forced,lod);
             }
-            // Own bike skins every frame. Riders in the near pack alternate
-            // 1-in-2, the midfield 1-in-4, and distant riders 1-in-12.
-            // Deferred frames reuse the last persistent GPU skin and its
-            // cached skeleton (see Human::pose/draw).
+            // Own bike skins every frame. Riders under 25 m alternate
+            // 1-in-2, 25–45 m 1-in-4, and beyond 45 m freeze the pose
+            // and keep only the cached body matrix.
             bool stale=false;
             if(tuned && !own) {
-                if(dist2>3600.f)stale=(render_frame%12)!=0;
+                if(dist2>2025.f)stale=true;
                 else if(dist2>625.f)stale=(render_frame%4)!=0;
                 else stale=(render_frame%2)!=0;
             }
-            const bool shadow_near=!tuned || own || rank[i]<6;
-            const bool blur_near=!tuned || own || rank[i]<8;
+            const bool shadow_near=!tuned || own || rank[i]<3;
+            const bool blur_near=!tuned || own || rank[i]<3;
             offsets.at(i)=items.size();
             if(network && network->session.result(int(i)).out)continue;
             auto& rider=*riders[i];
             auto& previous=track_view->last_body.at(i);
+            // Draw-distance cull: stop rendering far CPUs past 140 m.
+            if(tuned && !own && dist2>19600.f) {previous.reset();continue;}
             // Conservative frustum cull for distant CPUs: no add, pose,
             // skinning or item references at all while fully off-screen.
             if(tuned && !own && dist2>900.f) {
@@ -1585,6 +1586,9 @@ class Race final:public TrackScreen {
         const auto lists=lens && lens->photo_lists?CourseScene::View::Photo:
                          split?CourseScene::View::Half:CourseScene::View::Race;
         float aspect=r.w/std::max(1.f,r.h);
+        const bool tuned=riders.size()>6 && !playback && !offer.replay && !offer.demo &&
+                         offer.mode!=Mode::License && !race->rules.disqualify &&
+                         !race->rules.judge.any() && !race->rules.exercise();
 #if GT3R_XR
         HeadsetRide vr;
         if (!p && playing() && !split && !preview && !photo && !thumbnail && !editor && !playback &&
@@ -1667,14 +1671,14 @@ class Race final:public TrackScreen {
             effects.optics(options,pose,proj,{replay,split},settings,far_plane);
             if(!ready)options.cinema={};
             auto visible_bikes=std::span(riders).first(preview?0:riders.size());
-            track_view->lighting(options,pose,visible_bikes,pose.body_hidden?target:-1,at);
+            track_view->lighting(options,pose,visible_bikes,pose.body_hidden?target:-1,at,tuned);
             static const bool trace=std::getenv("TTR_TRACE_VIDEO")!=nullptr;
             if(trace && (frame<2 || frame%60==0))
                 LOG_INFO("TT optics view=%d replay=%d split=%d haze=%d vignette=%d depth=%d hdr=%d full=%d rays=%d night=%d lights=%zu",
                     p,replay,split,options.haze!=nullptr,options.vignette!=nullptr,options.dof.on,
                     options.cinema.tier1,options.cinema.tier3,options.cinema.rt_mode,options.cinema.night_course,
                     options.cinema.lights?options.cinema.lights->size():size_t(0));
-            track_view->glare(options,p,r,pose,proj,visible_bikes,pose.body_hidden?target:-1,split);
+            track_view->glare(options,p,r,pose,proj,visible_bikes,pose.body_hidden?target:-1,split,tuned);
         }
         if(!preview)effects.add(items,p,pose,aspect,*scene,photo!=nullptr,host.smaller_smoke(),options);
         perf_items+=items.size();

@@ -47,8 +47,8 @@ public:
     std::array<std::optional<render::Mat4>,gt4r::sim::collide::kMaxBodies> last_body;
     bool night(const render::DrawOptions&)const;
     void lighting(render::DrawOptions&,const ViewPose&,std::span<const std::unique_ptr<BikeVisual>>,
-                  int hidden,render::Vec3 focus);
+                  int hidden,render::Vec3 focus,bool track_limited=false);
     void glare(render::DrawOptions&,int player,SDL_FRect,const ViewPose&,const render::Mat4& projection,
-               std::span<const std::unique_ptr<BikeVisual>> riders,int hidden,bool split);
+               std::span<const std::unique_ptr<BikeVisual>> riders,int hidden,bool split,bool track_limited=false);
 };
 } // namespace tt::game

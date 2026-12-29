@@ -265,10 +265,18 @@ void BikeVisual::show_riders(const tt::race::Session& race,size_t slot) {
 
 void BikeVisual::update(const tt::race::Session& race,size_t slot,bool reset) {
     const auto& bike=race.field.bikes.at(slot);
-    if(reset)for(auto& wheel:wheels)wheel.sample={};
     const auto& s=bike.state;
     // Culling and LOD read body_matrix; keep it live even when add() is skipped.
     body_matrix=body_of(bike);
+    if(!reset && race.field.bikes.size()>6 && slot>=size_t(race.rules.players) &&
+       !race.rules.playback && !race.rules.disqualify && !race.rules.judge.any() &&
+       !race.rules.exercise() && !race.rules.school_preview) {
+        const auto& focus=race.field.bikes[0].state.read();
+        const float dx=s(0x7f0).host()-focus(0x7f0).host();
+        const float dz=s(0x7f8).host()-focus(0x7f8).host();
+        if(dx*dx+dz*dz>2025.f) return;
+    }
+    if(reset)for(auto& wheel:wheels)wheel.sample={};
     const float brake=std::max(s.get(0xc4),s.get(0x1b8));
     // 2E5D50 uses requested, independent brake inputs for the lights.
     braking=s.get(0x4ac)>0 || s.get(0x6ac)>0;

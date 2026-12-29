@@ -141,7 +141,8 @@ void TrackView::beams(const BikeVisual& bike,bool hidden,bool dark,bool rays) {
 }
 
 void TrackView::lighting(render::DrawOptions& o,const ViewPose& pose,
-                         std::span<const std::unique_ptr<BikeVisual>> riders,int hidden,Vec3 focus) {
+                         std::span<const std::unique_ptr<BikeVisual>> riders,int hidden,Vec3 focus,
+                         bool track_limited) {
     auto& c=o.cinema;
     if(!c.tier1 && !c.tier2 && !c.tier3 && !c.tier4)return;
     c.frame_dt=1.f/60;
@@ -160,8 +161,8 @@ void TrackView::lighting(render::DrawOptions& o,const ViewPose& pose,
         c.focus_pos=focus;
         c.has_focus_pos=true;
     }
-    const auto near=nearest_riders(riders,pose.eye,8,hidden);
-    c.car_shade_count=int(std::min<size_t>(near.size(),6));
+    const auto near=nearest_riders(riders,pose.eye,track_limited?4u:8u,hidden);
+    c.car_shade_count=int(std::min<size_t>(near.size(),track_limited?4u:6u));
     for(int i=0;i<c.car_shade_count;++i) {
         const auto& bike=*riders[near[i]];
         for(int k=0;k<3;++k)c.car_shade[i][k]=bike.body_matrix.at(k,3);
@@ -182,12 +183,12 @@ void TrackView::lighting(render::DrawOptions& o,const ViewPose& pose,
 
 void TrackView::glare(render::DrawOptions& options,int player,SDL_FRect rect,const ViewPose& pose,
                       const render::Mat4& projection,std::span<const std::unique_ptr<BikeVisual>> riders,
-                      int hidden,bool split) {
+                      int hidden,bool split,bool track_limited) {
     overlay.clear();
     overlay.rect=rect;
     blocks.clear();
     lit.clear();
-    const auto near=nearest_riders(riders,pose.eye,8);
+    const auto near=nearest_riders(riders,pose.eye,track_limited?4u:8u);
     for(size_t i:near)if(int(i)!=hidden) {
         const auto& bike=*riders[i];
         if(!bike.occluder.empty())blocks.emplace_back(&bike.occluder,render::affine_inverse(bike.body_matrix));

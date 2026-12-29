@@ -77,7 +77,7 @@ constexpr float ai_shift[]{1.0f,1.3f,1.6f,1.8f};
 constexpr float ai_early_shift[]{.55f,.70f,.85f,.96f};
 constexpr float ai_pull[]{1.2f,.75f,.5f,.35f};
 constexpr float ai_early_follow[]{.9f,.65f,.4f,.2f};
-constexpr float ai_lift[]{.32f,.26f,.06f,0.f};
+constexpr float ai_lift[]{.32f,.26f,.20f,.14f};
 int ai_preset_index(int preset) {return std::clamp(preset,1,4)-1;}
 F ai_margin_for(int preset,F lean) {
     const int k=ai_preset_index(preset);
@@ -709,7 +709,7 @@ void Driver::pedals(int drive,bool slow,F error,F scale) {
         ticks=std::min(ticks,6000);
         gas=gas*scale;
         if (race.ai_preset>0) {
-            static constexpr float gas_cut[]{.14f,.10f,.025f,0.f};
+            static constexpr float gas_cut[]{.14f,.10f,.08f,.06f};
             const int k=std::clamp(race.ai_preset,1,4)-1;
             const F lean=ee::abs(s(0x5ac));
             const F high=limit((lean-F(.70f))/F(.35f),zero,one);
@@ -822,7 +822,7 @@ void Driver::act(XY goal,F scale) {
     if ((cpu() || kind) && (t.byte(2)<2 || state)) {
         F rate=d(0x60)*dt;
         if (race.ai_preset>0) {
-            static constexpr float steer_rate[]{.62f,.72f,.95f,1.f};
+            static constexpr float steer_rate[]{.62f,.72f,.82f,.90f};
             rate=rate*F(steer_rate[std::clamp(race.ai_preset,1,4)-1]);
         }
         steer=approach(steer,target,rate);
