@@ -1,5 +1,6 @@
 #pragma once
 #include "tt/race_session.h"
+#include "tt/race_timing.h"
 #include "tt/bike_sample.h"
 #include "gt4r/race/start_camera_prologue.h"
 #include "gt4r/race/race_flow.h"
@@ -80,7 +81,7 @@ struct TestBoard {
 // updated order, then follow the riders still on the course. Only
 // finished rows are latched. A rider can leave while a row is live.
 inline void update_results(gt4r::race::ResultBoard& board,const Session& session) {
-    std::array<size_t,4> order{};
+    std::array<size_t,tt::timing::kMaxEntries> order{};
     for(size_t row=0;row<session.entries.size();++row) {
         const auto i=order.at(row)=session.rank.order[row];
         const auto& e=session.entries[i];

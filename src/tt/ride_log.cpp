@@ -6,6 +6,7 @@
 #include "base/file.h"
 #include <algorithm>
 #include <filesystem>
+#include <sstream>
 #include <chrono>
 #include <cstring>
 
@@ -374,8 +375,15 @@ RideLog::File RideLog::file(const tour::Events& events,bool ghost)const {
     d.set("run","lap",pack(steps.size(),time,best,first,last));
     check(countdown.size()<=kMaxHold);
     if(!countdown.empty())d.set("run","hold",pack(countdown.size()));
-    if(std::any_of(p.plates.begin(),p.plates.end(),[](int v){return v!=-1;}))
-        d.set("run","plates",pack(p.plates[0],p.plates[1],p.plates[2],p.plates[3]));
+    if(std::any_of(p.plates.begin(),p.plates.end(),[](int v){return v!=-1;})) {
+        const size_t count=std::clamp<size_t>(f.cars.size(),4,tt::timing::kMaxEntries);
+        string plates;
+        for(size_t i=0;i<count;++i) {
+            if(i)plates+=' ';
+            plates+=std::to_string(p.plates[i]);
+        }
+        d.set("run","plates",plates);
+    }
     d.set("run","tune",setup(p.tune));
     if (const auto& a=p.arcade; a!=tour::ArcadeTune{})
         d.set("run","quick_tune",pack(a.front,a.rear,a.other,a.power,a.weight,a.speed));
@@ -428,7 +436,7 @@ RideLog RideLog::read(const tour::Events& book,const File& f) {
     const auto* header=f.section(kSetup);
     const auto* pads=f.section(kPads);
     check(f.game=="tt" && header && pads && !header->empty() && header->size()<65536);
-    check(!f.cars.empty() && f.cars.size()<=4 && f.laps>0 && f.laps<=999);
+    check(!f.cars.empty() && f.cars.size()<=tt::timing::kMaxEntries && f.laps>0 && f.laps<=999);
     const auto d=IniDocument::parse({reinterpret_cast<const char*>(header->data()),header->size()});
     if(d.get("run","region").value_or("us")!=book.release.region)
         throw FormatError("This replay belongs to a different Tourist Trophy release.");
@@ -466,8 +474,14 @@ RideLog RideLog::read(const tour::Events& book,const File& f) {
         p.auto_tuck2=p.auto_tuck;
     }
     if(const auto numbers=get("plates");!numbers.empty()) {
-        unpack(numbers,p.plates[0],p.plates[1],p.plates[2],p.plates[3]);
-        for(int value:p.plates)check(value>=-1 && value<=104);
+        std::istringstream in(numbers);
+        size_t count=0;
+        while(count<p.plates.size() && in>>p.plates[count]) {
+            check(p.plates[count]>=-1 && p.plates[count]<=104);
+            ++count;
+        }
+        // Old files always carry four plates; new files carry one per entry.
+        check((in>>std::ws).eof());
     }
     unpack(get("lap"),n,log.time,log.best,log.first,log.last);
     check(mode>=0 && mode<=int(Mode::Free) && p.level>=0 && p.level<=4 && p.penalty>=0 && p.penalty<=3600);
