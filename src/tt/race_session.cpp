@@ -423,19 +423,18 @@ void Session::move_riders() {
         auto& bike=field.bikes[i];
         auto& seat=riders[i];
         const auto& model=mounts[i];
-        bool far_cpu=false,mid_cpu=false;
+        bool far_cpu=false;
         if(tuned && i>=size_t(rules.players) && i<cpu.size() && cpu[i]) {
             const auto s=bike.state.read();
             const float dx=s(0x7f0).host()-focus(0x7f0).host();
             const float dz=s(0x7f8).host()-focus(0x7f8).host();
             const float d2=dx*dx+dz*dz;
             far_cpu=d2>1600.f;
-            mid_cpu=!far_cpu && d2>625.f;
         }
-        if(!far_cpu && (!mid_cpu || (field.steps+i)%3==0))
-            seat.advance(bike,model.rig,model.skeleton,false,&field,&recovery);
-        else if(far_cpu && (field.steps+i)%6==0)
-            seat.advance(bike,model.rig,model.skeleton,false,&field,&recovery);
+        // The seat root must follow the bike every physics tick. Throttling
+        // advance() here left the rider metres behind at 320 km/h; keep the
+        // local IK reduction in full_solve() instead.
+        seat.advance(bike,model.rig,model.skeleton,false,&field,&recovery);
         if(!far_cpu)
             seat.check_wall(bike,model.rig,runway_edges);
         if(rules.tandem) {

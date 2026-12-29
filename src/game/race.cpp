@@ -1510,8 +1510,9 @@ class Race final:public TrackScreen {
                 lens.forced=std::max(lens.forced,lod);
             }
             // Own bike skins every frame. Riders under 25 m alternate
-            // 1-in-2, 25–45 m 1-in-4, and beyond 45 m freeze the pose
-            // and keep only the cached body matrix.
+            // 1-in-2 and 25-45 m 1-in-4. Beyond 45 m freeze only the local
+            // pose skin; show_riders() still refreshes origin every frame
+            // so the rider stays anchored to the live body_matrix.
             bool stale=false;
             if(tuned && !own) {
                 if(dist2>2025.f)stale=true;

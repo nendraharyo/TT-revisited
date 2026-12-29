@@ -268,13 +268,14 @@ void BikeVisual::update(const tt::race::Session& race,size_t slot,bool reset) {
     const auto& s=bike.state;
     // Culling and LOD read body_matrix; keep it live even when add() is skipped.
     body_matrix=body_of(bike);
+    bool far=false;
     if(!reset && race.field.bikes.size()>6 && slot>=size_t(race.rules.players) &&
        !race.rules.playback && !race.rules.disqualify && !race.rules.judge.any() &&
        !race.rules.exercise() && !race.rules.school_preview) {
         const auto& focus=race.field.bikes[0].state.read();
         const float dx=s(0x7f0).host()-focus(0x7f0).host();
         const float dz=s(0x7f8).host()-focus(0x7f8).host();
-        if(dx*dx+dz*dz>2025.f) return;
+        far=dx*dx+dz*dz>2025.f;
     }
     if(reset)for(auto& wheel:wheels)wheel.sample={};
     const float brake=std::max(s.get(0xc4),s.get(0x1b8));
@@ -284,7 +285,10 @@ void BikeVisual::update(const tt::race::Session& race,size_t slot,bool reset) {
     context.display=true;
     lit=motion::draw_mode(bike.input(),context)>=2;
     brake_strength=reset ? float(braking) : std::clamp(brake_strength+(braking?.25f:-.25f),0.f,1.f);
-    model.instruments(s.get(0x650),s.get(0x5e0),brake,reset);
+    if(!far)model.instruments(s.get(0x650),s.get(0x5e0),brake,reset);
+    // Always refresh the seat root/anchor, even when the pose is frozen for
+    // a far rider. add() can then reuse the cached local skin without leaving
+    // the rider behind the live bike body_matrix.
     show_riders(race,slot);
 }
 
@@ -320,10 +324,11 @@ BikeDetail::Selection BikeVisual::add(Items& items,const motion::Machine& bike,i
     }
     if(hidden)return {};
     const auto selection=detail.select(view,body,parts);
+    const bool far_lod=view.forced>=2;
     const size_t from=items.size();
     std::array<WheelTurn,2> turns{};
     for(unsigned i=0;i<2;++i) {
-        const auto mode=shading.wheels;
+        const auto mode=far_lod?WheelTurn::Mode::Still:shading.wheels;
         if(mode==WheelTurn::Mode::Still)continue;
         using F=WheelTurn::F;
         F attenuation(1.f);
@@ -354,6 +359,10 @@ BikeDetail::Selection BikeVisual::add(Items& items,const motion::Machine& bike,i
         turns[i]=WheelTurn::select(mode,WheelTurn::degrees(bike.input().state,i,F(wheel_time)),attenuation);
     }
     for(int i=0;i<BikeDetail::Count;++i) {
+        // Extreme LOD (>28 m CPUs): drop gauges and brake/tail lamp draws;
+        // the low-poly body and static wheels carry the silhouette.
+        if(far_lod && (i==Motorcycle::Gauge0 || i==Motorcycle::Gauge1 ||
+                       i==Motorcycle::Tail || i==Motorcycle::Brake))continue;
         const auto matrix=body*parts[detail.parent(i)];
         const auto lod=selection.level[i];
         auto* piece=pieces[i].get();
