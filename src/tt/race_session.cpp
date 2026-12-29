@@ -192,13 +192,16 @@ Rules Rules::from_event(const tour::Event& event,unsigned flags) {
 
 Session::Session(const Runway& runway,ByteSpan section,ByteSpan ad,Rules settings):
     data(AiData::parse(ad)),field(runway),rules(settings) {
-    // [mod] MotoGP standing start overrides the disc's rolling/entry setup.
-    if(rules.allow_grid_mod && rules.motogp_grid && !rules.disqualify && !rules.exercise() &&
+    // [mod] Custom standing start overrides the disc's rolling/entry setup.
+    if(rules.allow_grid_mod && rules.custom_grid && !rules.disqualify && !rules.exercise() &&
        (!rules.trial || rules.practice)) {
-        rules.standing=true;
-        rules.entry_start=false;
-        rules.speed_kmh=0;
-        rules.approach=-1;
+        if(rules.start_type==0) rules.start_type=rules.standing?2:1;
+        rules.standing=rules.start_type==2;
+        if(rules.standing) {
+            rules.entry_start=false;
+            rules.speed_kmh=0;
+            rules.approach=-1;
+        }
     }
     if(!(runway.length>0) || runway.checkpoints.empty()) throw FormatError("Missing circuit gates");
     field.course(data);
@@ -309,7 +312,7 @@ Start Session::start(size_t i,int& crossings,bool& behind) const {
     // player's. Qualifying can put bikes behind the player.
     const size_t player=rules.places.empty()?n-1:size_t(rules.places[0]);
     float offset=float(int(player)-int(place))*spacing;
-    const size_t grid=(rules.online || (rules.allow_grid_mod && rules.standing && rules.motogp_grid))?place:i;
+    const size_t grid=(rules.online || (rules.allow_grid_mod && rules.custom_grid))?place:i;
     if(rules.players>1 || rules.standing) offset=-float(grid)*4;
     float station=rules.start+offset;
     if(rules.line_start && rules.course_start && rules.disqualify && !rules.standing && rules.approach>0) {
@@ -339,7 +342,7 @@ Start Session::start(size_t i,int& crossings,bool& behind) const {
                            :field.lines.start_place(6,F(station),false,grid))
             at={{grid.x.host(),grid.h.host(),-grid.y.host()},grid.heading.host()};
     }
-    if(!handicap && grid<start_grid.size() && (rules.standing || rules.approach<=0)) {
+    if(!handicap && grid<start_grid.size() && (rules.standing || rules.approach<=0 || (rules.allow_grid_mod && rules.custom_grid))) {
         const auto& g=start_grid[grid];
         if(grid<start_lane.size()) result.lane=start_lane[grid];
         at.point=g.pos;
@@ -398,7 +401,7 @@ void Session::place_rider(size_t i) {
     // RaceSplitBattle::vf85 returns 1 (33EF98), vs RaceBase's 0.
     // 33AB04 passes it to 36A428 -> 343D40, writing J+3B28.
     seat.reduced=(rules.players==2 && !rules.online) || rules.tandem ||
-        (rules.allow_grid_mod && rules.motogp_grid && mounts.size()>6 &&
+        (rules.allow_grid_mod && rules.custom_grid && mounts.size()>6 &&
          i>=size_t(std::max(1,rules.players)));
     seat.riding.tandem=rules.tandem;
     seat.riding.form=bike.start.form;
@@ -451,71 +454,84 @@ void Session::move_riders() {
     }
 }
 
-void Session::build_motogp_grid(size_t n) {
+void Session::build_custom_grid(size_t n) {
     start_grid.clear();
     start_lane.clear();
     start_grid.reserve(n);
     start_lane.reserve(n);
     if(!n) return;
-    // The track's own run at the racing line: ignores the pit lane flag and
-    // any pit apron, unlike middle_at() which can centre on the widened apron.
-    auto center=[&](float s, Vec3& p, Vec3& dir, float& half) {
-        const float v=wrap(s);
-        dir={};
-        Vec3 near{}, nd{};
-        field.ground.middle_at(v,near,nd);
+    const int line=field.lines.resolve(6);
+    auto pt=[&](float s, Vec3& out) {
         float x=0.f,y=0.f,h=0.f;
-        if(field.lines.evaluate(field.lines.resolve(6),0,v,x,y,h)) near={x,h,-y};
-        Vec3 mid,left,right;
-        float width=0.f;
-        if(field.ground.track_middle(v,0,near,mid,&width,&left,&right) && width>0.f) {
-            p=mid;
-            half=width*0.5f;
-        } else {
-            p=near;
-            half=0.f;
-        }
-        Vec3 ahead;
-        float ahead_width=0.f;
-        if(field.ground.track_middle(wrap(s+2.f),0,p,ahead,&ahead_width)) {
-            dir={ahead.x-p.x,0.f,ahead.z-p.z};
-            if(std::hypot(dir.x,dir.z)<1e-4f) dir={};
-        }
-        if(dir.x==0.f && dir.z==0.f) dir=nd;
-        const float len=std::hypot(dir.x,dir.z);
-        if(len>1e-5f) dir={dir.x/len,0.f,dir.z/len};
-        gt4r::sim::GroundHit hit;
-        if(field.ground.at_place(p,hit)) p.y=hit.point.y;
+        if(!field.lines.evaluate(line,0,wrap(s),x,y,h)) return false;
+        out={x,h,-y};
+        return true;
+    };
+    // Anchor position and heading strictly on the official racing line. Lateral
+    // probes stop at the first height, surface, pit or wall break so a nearby
+    // neighbouring circuit (Nurburgring GP) can never capture the grid.
+    auto center=[&](float s, Vec3& mid, Vec3& dir, float& half) {
+        Vec3 p{}, ahead{}, behind{};
+        const bool ok=pt(s,p);
+        pt(s+2.f,ahead);
+        pt(s-2.f,behind);
+        dir={ahead.x-behind.x,0.f,ahead.z-behind.z};
+        const float dl=std::hypot(dir.x,dir.z);
+        dir=dl>1e-5f?Vec3{dir.x/dl,0.f,dir.z/dl}:Vec3{0.f,0.f,1.f};
+        gt4r::sim::GroundHit base{};
+        if(ok && field.ground.at_place(p,base)) p.y=base.point.y;
+        else base.point=p;
+        const Vec3 right={-dir.z,0.f,dir.x};
+        auto side=[&](float sign) {
+            float good=0.f;
+            for(float d=0.5f;d<=7.5f;d+=0.5f) {
+                Vec3 q={p.x+right.x*sign*d,p.y,p.z+right.z*sign*d};
+                gt4r::sim::GroundHit hit{};
+                decltype(field.ground)::WallHit wall{};
+                if(!field.ground.at_place(q,hit) || std::fabs(hit.point.y-base.point.y)>0.5f ||
+                   hit.material!=base.material || ((hit.flags^base.flags)&1) ||
+                   field.ground.nearest_wall(q,0.25f,wall))
+                    break;
+                good=d;
+            }
+            return good;
+        };
+        const float left=side(-1.f), right_d=side(1.f);
+        mid=p;
+        half=(left>0.f && right_d>0.f)?std::min(left,right_d):std::max(left,right_d);
     };
     Vec3 pole,dir;
     float pole_half=0.f;
     center(rules.start-4.5f,pole,dir,pole_half);
     const float pole_safe=std::max(0.f,pole_half-1.2f);
-    const int per_row=pole_safe>=2.1f?3:(pole_safe>=0.6f?2:1);
-    const float lane=per_row==3?std::min(2.4f,pole_safe):
-                     per_row==2?std::min(2.0f,std::max(0.5f,pole_safe)):0.f;
-    for(size_t slot=0;slot<n;++slot) {
-        const size_t row=slot/size_t(per_row);
-        const size_t lane_idx=slot%size_t(per_row);
-        const float station=rules.start-4.5f-float(row)*rules.row_spacing-
-            ((per_row>1 && lane_idx==1)?rules.slot_stagger:0.f);
+    const float max_lane=std::min(2.4f,pole_safe);
+    size_t slot=0,row=0;
+    while(slot<n) {
+        const float row_station=rules.start-4.5f-float(row)*rules.row_spacing;
         Vec3 mid,d;
         float row_half=0.f;
-        center(station,mid,d,row_half);
-        const float row_lane=std::min(lane,std::max(0.f,row_half-1.2f));
-        float off=0.f;
-        if(per_row==3) off=lane_idx==0?-row_lane:lane_idx==2?row_lane:0.f;
-        else if(per_row==2) off=lane_idx==0?-row_lane:row_lane;
-        if(!rules.pole_on_left) off=-off;
-        Vec3 pos={mid.x-d.z*off,mid.y,mid.z+d.x*off};
-        gt4r::sim::GroundHit hit;
-        if(field.ground.at_place(pos,hit)) pos.y=hit.point.y;
-        // start() adds pi; store forward heading so the final heading matches path().
-        start_grid.push_back({pos,std::atan2(d.x,d.z)});
-        start_lane.push_back(off);
+        center(row_station,mid,d,row_half);
+        const float row_safe=std::max(0.f,row_half-1.2f);
+        const int cols=row_safe>=2.1f?3:(row_safe>=0.6f?2:1);
+        const float lane=std::min(max_lane,row_safe);
+        const float row_lane=cols==3?lane:cols==2?std::min(2.0f,lane):0.f;
+        const Vec3 right={-d.z,0.f,d.x};
+        for(int c=0;c<cols && slot<n;++c,++slot) {
+            float off=0.f;
+            if(cols==3) off=c==0?-row_lane:c==2?row_lane:0.f;
+            else if(cols==2) off=c==0?-row_lane:row_lane;
+            if(!rules.pole_on_left) off=-off;
+            const float back=float(c)*rules.slot_stagger;
+            Vec3 pos={mid.x-d.x*back+right.x*off,mid.y,mid.z-d.z*back+right.z*off};
+            gt4r::sim::GroundHit hit;
+            if(field.ground.at_place(pos,hit) && std::fabs(hit.point.y-mid.y)<=0.5f) pos.y=hit.point.y;
+            // start() adds pi; store forward heading so the final heading matches path().
+            start_grid.push_back({pos,std::atan2(d.x,d.z)});
+            start_lane.push_back(off);
+        }
+        ++row;
     }
 }
-
 void Session::begin(bool demo) {
     const auto n=field.bikes.size();
     if(n<1 || n>size_t(kMaxField) || rules.players<1 || size_t(rules.players)>n)
@@ -527,18 +543,18 @@ void Session::begin(bool demo) {
         auto order=rules.places;
         std::sort(order.begin(),order.end());
         if(order.size()!=n || rules.trial || rules.disqualify ||
-           (!rules.online && ((rules.standing && !rules.motogp_grid) || rules.players!=1)))
+           (!rules.online && ((rules.standing && !rules.custom_grid) || rules.players!=1)))
             throw FormatError("Wrong race for a starting order");
         for(size_t i=0;i<n;++i)if(order[i]!=int(i))throw FormatError("Invalid starting order");
     }
     start_lane.clear();
-    if(rules.allow_grid_mod && rules.motogp_grid && rules.standing && !rules.disqualify &&
+    if(rules.allow_grid_mod && rules.custom_grid && !rules.disqualify &&
        !rules.exercise() && (!rules.trial || rules.practice))
-        build_motogp_grid(n);
+        build_custom_grid(n);
     // School reuses this session when moving between the menu and race.
     field.ghost_slot=rules.ghost_wheels();
     exercise_demo=demo && rules.exercise();
-    field.mass_start=rules.allow_grid_mod && rules.standing && rules.motogp_grid &&
+    field.mass_start=rules.allow_grid_mod && rules.custom_grid &&
         !rules.disqualify && !rules.exercise() && !rules.trial && !demo;
     signals={}; // RaceCourse 34A7D0
     splits={};

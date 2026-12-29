@@ -90,9 +90,9 @@ void Machine::place(const RoadGround& road,Start at) {
     // 30A654 -> 34B3E0. First cast through the chassis origin.
     // The grid's height is only a hint (often zero). Use this contact
     // for both unloaded wheel queries, including on a sloping grid.
-    const F probe[]{F(at.x),F(at.y)+F(2),F(at.z)};
+    const gt4r::course::Vec3 probe{at.x,at.y+.5f,at.z};
     gt4r::sim::GroundHit centre;
-    if(road.query(probe,centre)) {
+    if(road.at_place(probe,centre)) {
         at.y=centre.point.y;
         s.number(0x4c8,(centre.cluster<<16)|(centre.triangle&0xffff)); // 30A66C
     }
@@ -366,7 +366,7 @@ void Machine::plan(const DriverFrame& x,unsigned kind) {
     if(parked)s.put(0x534,0);
     const RaceDriver frame{b,profile.read(),x.lines,x.elapsed,0,false,event_setup && wear,
                            x.front,x.rear,0,x.leader_speed,x.leader_contact,
-                           false,ai_preset,ai_width,x.race_start,x.lane,x.edges};
+                           false,ai_preset,ai_width,x.race_start,x.lane,x.hold,x.start_phase,x.edges};
     auto z=parked?idle_driver(frame):decide(frame);
     s.bytes=std::move(z.state);
     d.bytes=std::move(z.driver);
@@ -658,7 +658,6 @@ void Field::tick(std::span<const PadFrame> frames) {
         near();
         edges.begin_tick();
     }
-    static constexpr u32 start_guard[]{1080,1020,960,900};
     for(size_t i=0;i<bikes.size();++i) {
         auto& b=bikes[i];
         const auto id=b.driver.bytes[0x51];
@@ -667,10 +666,35 @@ void Field::tick(std::span<const PadFrame> frames) {
         x.edges=&edges;
         if(id<bikes.size()) x.leader_speed=speed[id],x.leader_contact=bikes[id].driver(0x44);
         if(mass_start && b.ai_preset>0) {
-            const int k=std::clamp(b.ai_preset,1,4)-1;
-            const bool tight=(b.driver.bytes[0x48]||b.driver.bytes[0x49]||b.driver.bytes[0x4a]) &&
-                b.state(0x55c)<F(18);
-            x.race_start=steps<start_guard[k] || (steps<1800 && tight);
+            if(!b.start_mark) { b.start_mark=steps?steps:1; b.start_station=b.state(0x4c4).host(); }
+            const float st=b.state(0x4c4).host();
+            if(b.start_phase<2) {
+                auto heading=[&](float at,float& dx,float& dz) {
+                    float x1=0,y1=0,h1=0,x2=0,y2=0,h2=0;
+                    if(!lines.evaluate(lines.resolve(6),0,std::fmod(at+length,length),x1,y1,h1) ||
+                       !lines.evaluate(lines.resolve(6),0,std::fmod(at+8.f+length,length),x2,y2,h2)) return false;
+                    dx=x2-x1; dz=-(y2-y1);
+                    return std::hypot(dx,dz)>1e-4f;
+                };
+                float ax=0,az=0,bx=0,bz=0;
+                float turn=180.f;
+                if(heading(st+4.f,ax,az) && heading(st+30.f,bx,bz)) {
+                    const float cross=ax*bz-az*bx, dot=ax*bx+az*bz;
+                    turn=std::fabs(std::atan2(cross,dot))*57.29578f;
+                }
+                if(b.start_phase==0 && turn>22.f) b.start_phase=1;
+                else if(b.start_phase==1 && turn<8.f) b.start_phase=2;
+                float travel=std::fmod(st-b.start_station+length,length);
+                if(travel<0.f) travel+=length;
+                if(b.start_phase<2 && (steps-b.start_mark>30*60 || travel>450.f)) b.start_phase=2;
+            }
+            if(b.start_phase==2) {
+                if(!b.start_cleared) b.start_cleared=steps?steps:1;
+                b.start_blend=std::min(1.f,float(steps-b.start_cleared)/120.f);
+            } else b.start_blend=0.f;
+            x.race_start=b.start_phase<2;
+            x.start_phase=b.start_phase;
+            x.hold=1.f-b.start_blend;
             x.lane=b.start.lane;
         }
         b.prepare(frames[i],length,lines.has(b.driver.bytes[0x1c])?&x:nullptr);

@@ -8,7 +8,7 @@ namespace tt::game {
 struct ModConfig {
     bool enabled = false;
     int grid_size = 20;
-    bool motogp_grid = true;
+    bool custom_grid = true;
     bool pole_on_left = true;
     float row_spacing = 9.f;
     float slot_stagger = 2.f;

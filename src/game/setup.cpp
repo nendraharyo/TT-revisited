@@ -92,6 +92,7 @@ class Setup final : public Screen {
         app.config().set("ride","paint",std::to_string(offer.paint));
         if(!custom) {
             app.config().set("ride","standing",offer.standing?"on":"off");
+            app.config().set("ride","start_type",std::to_string(offer.standing?2:(offer.custom_grid?1:0)));
             app.config().set("ride","opponents",std::to_string(offer.opponents));
             if(ai_skill_visible())
                 app.config().set("ride","ai_preset",std::to_string(offer.ai_preset));
@@ -143,7 +144,10 @@ class Setup final : public Screen {
             controls(app,1);
         } else if (!offer.timed()) {
             rows.heading("Starting grid");
-            rows.choice("Start type",{"Rolling","Standing MotoGP"},offer.standing,[this](size_t i){offer.standing=i!=0;});
+            rows.choice("Start type",{"Rolling","Rolling Grid","Standing Grid"},
+                        offer.standing?2:(offer.custom_grid?1:0),[this](size_t i){
+                            offer.standing=i==2; offer.custom_grid=i!=0;
+                        });
             if(offer.mode != Mode::Duel) {
                 static constexpr int counts[]{0,1,2,3,5,7,11,15,19,23,24};
                 std::vector<std::string> labels;
@@ -177,6 +181,9 @@ public:
             offer.host_quick=offer.event.empty() && !offer.timed() && !offer.split() && offer.mode!=Mode::Duel;
         if(!custom && !offer.game) {
             if(const auto v=app.config().get("ride","standing")) offer.standing=(*v=="on"||*v=="1"||*v=="true");
+            if(const auto v=app.config().get("ride","start_type")) {
+                try { const int t=std::clamp(std::stoi(*v),0,2); offer.standing=t==2; offer.custom_grid=t!=0; } catch(...) {}
+            }
             if(const auto v=app.config().get("ride","opponents")) {
                 try { offer.opponents=std::clamp(std::stoi(*v),0,24); } catch(...) {}
             }

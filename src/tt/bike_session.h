@@ -36,6 +36,8 @@ struct DriverFrame {
     F leader_speed, leader_contact;
     bool race_start=false;
     float lane{}; // grid lane to hold while race_start is active
+    float hold=0.f; // 1 at start, fades to 0 after Turn 1 clears
+    int start_phase=0;
     TrackEdges* edges=nullptr;
 };
 struct Machine {
@@ -49,6 +51,9 @@ struct Machine {
     bool signal_pit=true; // conductor slot 51, false in License and Training
     bool inhibit_weight_shift=false; // C+20A35, independent of the rider's strict judgment
     int driver_grip=0; // signed extra grip, only under automatic control
+    int start_phase=0; // 0 straight, 1 in Turn 1, 2 cleared Turn 1
+    u32 start_mark=0, start_cleared=0;
+    float start_station=0.f, start_blend=0.f;
     int ai_preset=0; // CPU-only Quick Race preset; zero leaves the stock driver
     float ai_width=7.f; // paved width at the start, used for narrow-track margin
     const BikeRules* rules=&default_rules();

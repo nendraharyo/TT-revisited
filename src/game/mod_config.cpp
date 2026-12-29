@@ -51,7 +51,7 @@ ModConfig ModConfig::load(gt3r::IniDocument& config) {
         const int n = integer(*v, out.grid_size);
         out.grid_size = n <= 0 ? 0 : std::clamp(n, 2, 24);
     }
-    out.motogp_grid = boolean_key("motogp_grid", out.motogp_grid);
+    out.custom_grid = boolean_key("custom_grid", out.custom_grid);
     out.pole_on_left = boolean_key("pole_on_left", out.pole_on_left);
     if (const auto v = config.get("mod", "row_spacing")) out.row_spacing = std::clamp(number(*v, out.row_spacing), 3.f, 20.f);
     if (const auto v = config.get("mod", "slot_stagger")) out.slot_stagger = std::clamp(number(*v, out.slot_stagger), 0.f, 6.f);
@@ -62,7 +62,7 @@ ModConfig ModConfig::load(gt3r::IniDocument& config) {
 void ModConfig::store(gt3r::IniDocument& config) const {
     config.set("mod", "enabled", enabled ? "on" : "off");
     config.set("mod", "grid_size", std::to_string(grid_size));
-    config.set("mod", "motogp_grid", motogp_grid ? "on" : "off");
+    config.set("mod", "custom_grid", custom_grid ? "on" : "off");
     config.set("mod", "pole_on_left", pole_on_left ? "on" : "off");
     config.set("mod", "row_spacing", decimal(row_spacing));
     config.set("mod", "slot_stagger", decimal(slot_stagger));

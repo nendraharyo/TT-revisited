@@ -144,6 +144,8 @@ tt::race::Rules RidePlan::rules(const tour::Events& events)const {
     r.line_start=line_start;
     r.laps=laps;
     r.standing=standing;
+    r.custom_grid=custom_grid;
+    r.start_type=custom_grid?(standing?2:1):0;
     r.penalty_seconds=penalty;
     // 113348 selects photo_drive even though the course picker sends
     // "freerun". RaceGTmode builds a single-player conductor (36EB14).
@@ -392,18 +394,19 @@ RideLog::File RideLog::file(const tour::Events& events,bool ghost)const {
     for(size_t i=1;i<f.cars.size();++i)if(auto& suit=p.rider_gear[i-1])outfit(d,pack(i),*suit);
     const auto text=d.serialize();
     f.other.emplace_back(kSetup,Bytes(text.begin(),text.end()));
-    if(mod_meta && (mod_meta->ai_preset || mod_meta->motogp_grid || !mod_meta->pole_on_left ||
+    if(mod_meta && (mod_meta->ai_preset || mod_meta->custom_grid || mod_meta->start_type || !mod_meta->pole_on_left ||
                     mod_meta->row_spacing!=9.f || mod_meta->slot_stagger!=2.f)) {
-        Bytes meta(12,0);
+        Bytes meta(13,0);
         meta[0]=1;
         meta[1]=u8(std::clamp(mod_meta->ai_preset,0,4));
-        meta[2]=mod_meta->motogp_grid;
+        meta[2]=mod_meta->custom_grid;
         meta[3]=mod_meta->pole_on_left;
         u32 bits=0;
         std::memcpy(&bits,&mod_meta->row_spacing,4);
         wr32(meta,4,bits);
         std::memcpy(&bits,&mod_meta->slot_stagger,4);
         wr32(meta,8,bits);
+        meta[12]=u8(std::clamp(mod_meta->start_type,0,2));
         f.other.emplace_back(kModMeta,std::move(meta));
     }
     if(ghost)f.other.emplace_back(kGhost,Bytes{1});
@@ -598,11 +601,12 @@ RideLog RideLog::read(const tour::Events& book,const File& f) {
         log.steps.insert(log.steps.end(),count-prep,step);
     }
     if(const auto* meta=f.section(kModMeta)) {
-        check(meta->size()==12 && (*meta)[0]==1 && (*meta)[1]<=4 &&
+        check((meta->size()==12 || meta->size()==13) && (*meta)[0]==1 && (*meta)[1]<=4 &&
               (*meta)[2]<=1 && (*meta)[3]<=1);
         ModMeta m;
         m.ai_preset=(*meta)[1];
-        m.motogp_grid=(*meta)[2];
+        m.custom_grid=(*meta)[2];
+        m.start_type=meta->size()>=13?std::min<unsigned>((*meta)[12],2):(m.custom_grid?2:0);
         m.pole_on_left=(*meta)[3];
         std::memcpy(&m.row_spacing,meta->data()+4,4);
         std::memcpy(&m.slot_stagger,meta->data()+8,4);

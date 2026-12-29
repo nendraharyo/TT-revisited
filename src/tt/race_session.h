@@ -47,10 +47,11 @@ struct Rules {
     bool standing=false, disqualify=false, challenge=false, strict_judgment=false;
     // Quick Race AI Skill preset. Zero keeps the stock behaviour everywhere else.
     int ai_preset=0;
-    // [mod] MotoGP grid settings, filled from config.ini by Race::mount_field.
+    // [mod] Custom grid settings, filled from config.ini by Race::mount_field.
     // Copied from Ride::allow_grid_mod; false keeps Career Mode on vanilla disc rules.
     bool allow_grid_mod=false;
-    bool motogp_grid=false, pole_on_left=true;
+    bool custom_grid=false, pole_on_left=true;
+    int start_type=0; // 0 rolling vanilla, 1 rolling grid, 2 standing grid
     int grid_size=0;
     float row_spacing=9.f, slot_stagger=2.f;
     unsigned active_steering=0;
@@ -175,7 +176,7 @@ class Session {
     void rider(size_t i);
     void rejoin(size_t i);
     motion::Start start(size_t i,int& crossings,bool& behind) const;
-    void build_motogp_grid(size_t n);
+    void build_custom_grid(size_t n);
 public:
     // CourseScene owns the runway during a game. Tests can use RNW4 directly.
     motion::Field field;

@@ -29,6 +29,7 @@ struct RidePlan {
     void control_mode(int player,std::string_view name);
     void controls(motion::Start& start,int player) const;
     bool championship=false, photo=false, standing=false, line=false;
+    bool custom_grid=false; // Rolling Grid / Standing Grid (never set on Career)
     bool course_start=true;
     bool solo_recording=false; // no shadow motorcycle in a one-entry Free Run playback
     bool school_ghost_slot=false; // second School entry consumes wheel draws even when empty
@@ -91,7 +92,8 @@ struct RidePlan {
 // files have no TTM1 section and keep their original playback defaults.
 struct ModMeta {
     int ai_preset=0;
-    bool motogp_grid=false, pole_on_left=true;
+    bool custom_grid=false, pole_on_left=true;
+    int start_type=0;
     float row_spacing=9.f, slot_stagger=2.f;
 };
 

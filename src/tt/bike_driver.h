@@ -29,7 +29,7 @@ struct TrackEdges {
     std::vector<Sample> cells;
     int budget=0;
     void reset(const gt4r::sim::RoadGround& road,float lap);
-    void begin_tick() {budget=1;}
+    void begin_tick() {budget=4;}
     const Sample& sample(float station,float nearX,float nearY,float nearZ);
 };
 struct RaceDriver {
@@ -45,6 +45,8 @@ struct RaceDriver {
     float width=7.f;
     bool race_start=false;
     float lane=0.f;
+    float hold=0.f;
+    int start_phase=0;
     TrackEdges* edges=nullptr;
 };
 

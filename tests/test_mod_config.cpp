@@ -19,15 +19,15 @@ int main() {
     {
         auto ini = gt3r::IniDocument::parse("[mod]\n");
         auto m = ModConfig::load(ini);
-        check(m.enabled && m.grid_size == 20 && m.motogp_grid && m.pole_on_left, "m.enabled && m.grid_size == 20 && m.motogp_grid && m.pole_on_left");
+        check(m.enabled && m.grid_size == 20 && m.custom_grid && m.pole_on_left, "m.enabled && m.grid_size == 20 && m.custom_grid && m.pole_on_left");
         check(m.row_spacing == 9.f && m.slot_stagger == 2.f && !m.split_battle_ai, "m.row_spacing == 9.f && m.slot_stagger == 2.f && !m.split_battle_ai");
     }
     {
         auto ini = gt3r::IniDocument::parse(
-            "[mod]\nenabled=off\ngrid_size=99\nmotogp_grid=off\npole_on_left=off\n"
+            "[mod]\nenabled=off\ngrid_size=99\ncustom_grid=off\npole_on_left=off\n"
             "row_spacing=8.25\nslot_stagger=1.25\nsplit_battle_ai=on\n");
         auto m = ModConfig::load(ini);
-        check(!m.enabled && m.grid_size == 24 && !m.motogp_grid && !m.pole_on_left, "!m.enabled && m.grid_size == 24 && !m.motogp_grid && !m.pole_on_left");
+        check(!m.enabled && m.grid_size == 24 && !m.custom_grid && !m.pole_on_left, "!m.enabled && m.grid_size == 24 && !m.custom_grid && !m.pole_on_left");
         check(std::fabs(m.row_spacing - 8.25f) < 0.001f && std::fabs(m.slot_stagger - 1.25f) < 0.001f, "std::fabs(m.row_spacing - 8.25f) < 0.001f && std::fabs(m.slot_stagger - 1.25f) < 0.001f");
         check(m.split_battle_ai, "m.split_battle_ai");
     }
@@ -39,7 +39,7 @@ int main() {
         m.enabled = true;
         m.store(ini);
         auto round = ModConfig::load(ini);
-        check(round.enabled && round.grid_size == 7 && round.motogp_grid && round.pole_on_left, "round.enabled && round.grid_size == 7 && round.motogp_grid && round.pole_on_left");
+        check(round.enabled && round.grid_size == 7 && round.custom_grid && round.pole_on_left, "round.enabled && round.grid_size == 7 && round.custom_grid && round.pole_on_left");
         check(round.row_spacing == 9.f && round.slot_stagger == 2.f && !round.split_battle_ai, "round.row_spacing == 9.f && round.slot_stagger == 2.f && !round.split_battle_ai");
     }
     return 0;

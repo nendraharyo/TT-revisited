@@ -646,8 +646,8 @@ class Race final:public TrackScreen {
             recording->plan=offer;
             const auto& r=race->rules;
             if(offer.allow_grid_mod)
-                recording->mod_meta=tt::game::ModMeta{r.ai_preset,r.motogp_grid,r.pole_on_left,
-                                                      r.row_spacing,r.slot_stagger};
+                recording->mod_meta=tt::game::ModMeta{r.ai_preset,r.custom_grid,r.pole_on_left,
+                                                      r.start_type,r.row_spacing,r.slot_stagger};
         }
         best_page.reset();
         thumbnail=false;
@@ -689,7 +689,8 @@ class Race final:public TrackScreen {
             (offer.mode==Mode::Single || offer.mode==Mode::Duel);
         if(mod.enabled && offer.allow_grid_mod) {
             rules.grid_size=mod.grid_size;
-            rules.motogp_grid=mod.motogp_grid;
+            rules.custom_grid=mod.custom_grid;
+            if(offer.custom_grid){rules.custom_grid=true; rules.start_type=offer.standing?2:1;}
             rules.pole_on_left=mod.pole_on_left;
             rules.row_spacing=mod.row_spacing;
             rules.slot_stagger=mod.slot_stagger;
@@ -705,7 +706,7 @@ class Race final:public TrackScreen {
                 if(out) out<<"TT ai_preset="<<rules.ai_preset<<" cpu="<<offer.grid.size()<<'\n';
             }
             // Quick Race owns the grid choice; [mod] only supplies the fine spacing.
-            rules.motogp_grid=offer.standing;
+            rules.custom_grid=offer.custom_grid; rules.start_type=rules.custom_grid?(offer.standing?2:1):0;
             rules.pole_on_left=mod.pole_on_left;
             rules.row_spacing=mod.row_spacing;
             rules.slot_stagger=mod.slot_stagger;
@@ -715,7 +716,8 @@ class Race final:public TrackScreen {
         if(offer.allow_grid_mod && offer.replay && offer.replay->mod_meta) {
             const auto& m=*offer.replay->mod_meta;
             rules.ai_preset=std::clamp(m.ai_preset,0,4);
-            rules.motogp_grid=m.motogp_grid;
+            rules.custom_grid=m.start_type>0;
+            rules.start_type=m.start_type;
             rules.pole_on_left=m.pole_on_left;
             rules.row_spacing=m.row_spacing;
             rules.slot_stagger=m.slot_stagger;
@@ -723,7 +725,8 @@ class Race final:public TrackScreen {
         // Career Mode and every non-Quick/Event/Online origin stays vanilla.
         if(!offer.allow_grid_mod) {
             rules.grid_size=0;
-            rules.motogp_grid=false;
+            rules.custom_grid=false;
+            rules.start_type=0;
             rules.ai_preset=0;
             rules.pole_on_left=true;
             rules.row_spacing=9.f;
@@ -882,7 +885,7 @@ class Race final:public TrackScreen {
             auto kind=tt::race::music_kind(offer,db->events);
             const bool competitive=offer.mode==tt::game::Mode::Single || offer.mode==tt::game::Mode::Duel ||
                 offer.mode==tt::game::Mode::Battle || offer.mode==tt::game::Mode::Championship;
-            if(offer.allow_grid_mod && race->rules.motogp_grid && race->rules.standing &&
+            if(offer.allow_grid_mod && race->rules.custom_grid && race->rules.standing &&
                !playback && competitive)
                 kind=gt4r::audio::RaceMusic::Race;
             system->menu().stop_music();
@@ -2130,7 +2133,7 @@ public:
         }
         accumulated+=dt*60;
         const bool limited=!playback && offer.allow_grid_mod &&
-                          ((race->rules.motogp_grid && race->field.bikes.size()>4) ||
+                          ((race->rules.custom_grid && race->field.bikes.size()>4) ||
                            (race->field.bikes.size()>6 && !race->rules.disqualify));
         const Uint64 steps_start=SDL_GetTicksNS();
         int steps=0;

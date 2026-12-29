@@ -592,6 +592,20 @@ Driver::XY Driver::aim() {
         put(0x54,z);
         goal.x+=z*s(0x18);
         goal.y+=z*s(0x1c);
+        if(race.hold>0.f && race.edges) {
+            const auto& e=race.edges->sample(s(0x4c4).host(),x.host(),s(8).host(),-y.host());
+            const float rx=s(0x18).host(),ry=s(0x1c).host();
+            const float len=std::sqrt(rx*rx+ry*ry);
+            if(e.valid && len>1e-4f) {
+                const float maxl=std::max(0.f,e.width*0.5f-0.6f);
+                const float lane=std::clamp(race.lane,-maxl,maxl)*race.hold;
+                const float tx=e.midX+(rx/len)*lane, tz=e.midZ-(ry/len)*lane;
+                const F cx=F(tx)-x, cy=F(-tz)-y;
+                const F keep=F(race.hold);
+                goal.x=goal.x*(F(1)-keep)+cx*keep;
+                goal.y=goal.y*(F(1)-keep)+cy*keep;
+            }
+        }
     }
     set(0x638,x+goal.x);
     set(0x63c,y+goal.y);

@@ -29,7 +29,7 @@ class ModsScreen final : public Screen {
 
     void build() {
         rows_.rows.clear();
-        rows_.heading("MotoGP grid mod");
+        rows_.heading("Custom grid mod");
         rows_.pick("Mods", {{"off", "Off"}, {"on", "On"}}, mod_.enabled ? "on" : "off", [this](const std::string& v) {
             mod_.enabled = v == "on";
             changed();
@@ -45,9 +45,9 @@ class ModsScreen final : public Screen {
             changed();
         });
 
-        rows_.pick("MotoGP standing grid", {{"off", "Off"}, {"on", "On"}}, mod_.motogp_grid ? "on" : "off",
+        rows_.pick("Standing grid", {{"off", "Off"}, {"on", "On"}}, mod_.custom_grid ? "on" : "off",
                    [this](const std::string& v) {
-            mod_.motogp_grid = v == "on";
+            mod_.custom_grid = v == "on";
             changed();
         });
         rows_.pick("Pole side", {{"left", "Left"}, {"right", "Right"}}, mod_.pole_on_left ? "left" : "right",
