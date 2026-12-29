@@ -269,8 +269,8 @@ void BikeVisual::update(const tt::race::Session& race,size_t slot,bool reset) {
     // Culling and LOD read body_matrix; keep it live even when add() is skipped.
     body_matrix=body_of(bike);
     bool far=false;
-    if(!reset && race.field.bikes.size()>6 && slot>=size_t(race.rules.players) &&
-       !race.rules.playback && !race.rules.disqualify && !race.rules.judge.any() &&
+    if(!reset && race.rules.allow_grid_mod && race.field.bikes.size()>6 &&
+       slot>=size_t(race.rules.players) && !race.rules.playback && !race.rules.disqualify && !race.rules.judge.any() &&
        !race.rules.exercise() && !race.rules.school_preview) {
         const auto& focus=race.field.bikes[0].state.read();
         const float dx=s(0x7f0).host()-focus(0x7f0).host();

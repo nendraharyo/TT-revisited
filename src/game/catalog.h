@@ -53,6 +53,9 @@ struct Ride : RidePlan {
     std::shared_ptr<const online::Round> online;
     int ai_preset = 0; // Quick Race AI Skill: 0 Vanilla, 1 Relaxed, 2 Balanced, 3 Competitive, 4 Pro
     bool host_quick = false; // host Quick Race setup; offer.game is filled with local options later
+    // Explicit mode origin: only Quick Race, host Event and Online may use [mod] grid features.
+    // Set at each launch point; Career Mode, License, Challenge and Demo/Attract stay false.
+    bool allow_grid_mod = false;
     std::function<void(std::string)> online_exit;
     bool demo=false,theater=false,attract=false,attract_dive=false,best_shot=false,replay_split=true;
     bool school_preview=false; // guide or last ride behind Quick, never a scored attempt

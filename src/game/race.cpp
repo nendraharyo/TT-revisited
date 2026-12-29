@@ -645,8 +645,9 @@ class Race final:public TrackScreen {
             recording=std::make_shared<RideLog>();
             recording->plan=offer;
             const auto& r=race->rules;
-            recording->mod_meta=tt::game::ModMeta{r.ai_preset,r.motogp_grid,r.pole_on_left,
-                                                  r.row_spacing,r.slot_stagger};
+            if(offer.allow_grid_mod)
+                recording->mod_meta=tt::game::ModMeta{r.ai_preset,r.motogp_grid,r.pole_on_left,
+                                                      r.row_spacing,r.slot_stagger};
         }
         best_page.reset();
         thumbnail=false;
@@ -681,18 +682,19 @@ class Race final:public TrackScreen {
         auto& gpu=*app.gpu();
         auto& vfs=*app.vfs();
         auto rules=offer.rules(db->events);
+        rules.allow_grid_mod=offer.allow_grid_mod;
         const auto mod=ModConfig::load(app.config());
         const bool quick_race=offer.event.empty() && !offer.online && !offer.split() && !offer.timed() &&
             !offer.photo && !rules.disqualify && !rules.exercise() &&
             (offer.mode==Mode::Single || offer.mode==Mode::Duel);
-        if(mod.enabled) {
+        if(mod.enabled && offer.allow_grid_mod) {
             rules.grid_size=mod.grid_size;
             rules.motogp_grid=mod.motogp_grid;
             rules.pole_on_left=mod.pole_on_left;
             rules.row_spacing=mod.row_spacing;
             rules.slot_stagger=mod.slot_stagger;
         }
-        if(quick_race) {
+        if(quick_race && offer.allow_grid_mod) {
             const bool ai_skill=offer.host_quick && !offer.demo && !offer.attract && !offer.replay;
             rules.ai_preset=ai_skill?std::clamp(offer.ai_preset,0,4):0;
             if(trace_ui() || ai_skill) {
@@ -710,7 +712,7 @@ class Race final:public TrackScreen {
         }
         // A recorded large-grid race carries its own spacing and AI preset.
         // Replaying an older file without TTM1 keeps the legacy defaults.
-        if(offer.replay && offer.replay->mod_meta) {
+        if(offer.allow_grid_mod && offer.replay && offer.replay->mod_meta) {
             const auto& m=*offer.replay->mod_meta;
             rules.ai_preset=std::clamp(m.ai_preset,0,4);
             rules.motogp_grid=m.motogp_grid;
@@ -718,9 +720,20 @@ class Race final:public TrackScreen {
             rules.row_spacing=m.row_spacing;
             rules.slot_stagger=m.slot_stagger;
         }
-        const bool race_mod=!quick_race && mod.enabled && !rules.disqualify && !rules.exercise() &&
-            (!rules.trial || rules.practice) && !offer.online && !offer.split() && !offer.photo;
-        const bool split_ai=mod.enabled && mod.split_battle_ai && offer.split() && !rules.exercise();
+        // Career Mode and every non-Quick/Event/Online origin stays vanilla.
+        if(!offer.allow_grid_mod) {
+            rules.grid_size=0;
+            rules.motogp_grid=false;
+            rules.ai_preset=0;
+            rules.pole_on_left=true;
+            rules.row_spacing=9.f;
+            rules.slot_stagger=2.f;
+        }
+        const bool race_mod=offer.allow_grid_mod && !quick_race && mod.enabled && !rules.disqualify &&
+            !rules.exercise() && (!rules.trial || rules.practice) && !offer.online && !offer.split() &&
+            !offer.photo;
+        const bool split_ai=offer.allow_grid_mod && mod.enabled && mod.split_battle_ai && offer.split() &&
+            !rules.exercise();
         const bool mod_field=(race_mod || split_ai) && mod.grid_size>0 && !offer.replay;
         if(offer.online)offer.online->prepare(rules);
         const auto base="crs/"+offer.track;
@@ -807,7 +820,8 @@ class Race final:public TrackScreen {
         const auto& track=db->tracks[db->track(offer.track)];
         title=track.name;
         auto bytes=required(vfs,base);
-        const auto rules=offer.rules(db->events);
+        auto rules=offer.rules(db->events);
+        rules.allow_grid_mod=offer.allow_grid_mod;
         scene=std::make_unique<CourseScene>(gpu,bytes,offer.track,rules.section);
         track_view=std::make_unique<TrackView>(app,*scene,offer.track);
         effects.load(gpu,*scene,offer.split());
@@ -868,7 +882,8 @@ class Race final:public TrackScreen {
             auto kind=tt::race::music_kind(offer,db->events);
             const bool competitive=offer.mode==tt::game::Mode::Single || offer.mode==tt::game::Mode::Duel ||
                 offer.mode==tt::game::Mode::Battle || offer.mode==tt::game::Mode::Championship;
-            if(race->rules.motogp_grid && race->rules.standing && !playback && competitive)
+            if(offer.allow_grid_mod && race->rules.motogp_grid && race->rules.standing &&
+               !playback && competitive)
                 kind=gt4r::audio::RaceMusic::Race;
             system->menu().stop_music();
             mixer->begin_run(kind,int(opening.type),playback!=nullptr,offer.demo && !playback);
@@ -1026,7 +1041,8 @@ class Race final:public TrackScreen {
     static constexpr int kCustomResultsPage=8;
     int results_page=0;
     bool use_custom_results_panel() const {
-        return race && race->rank.count>6;
+        return race && offer.allow_grid_mod &&
+               (race->rank.count>6 || race->entries.size()>6);
     }
     void reset_custom_results_page() {
         results_page=0;
@@ -1504,8 +1520,8 @@ class Race final:public TrackScreen {
         const auto clip=projection*pose.view;
         // Large-grid tuning is keyed on field size, never vanilla 6-rider
         // races, replays, demos or judged/license events.
-        const bool tuned=riders.size()>6 && !playback && !offer.replay && !offer.demo &&
-                         offer.mode!=Mode::License && !race->rules.disqualify &&
+        const bool tuned=offer.allow_grid_mod && riders.size()>6 && !playback && !offer.replay &&
+                         !offer.demo && offer.mode!=Mode::License && !race->rules.disqualify &&
                          !race->rules.judge.any() && !race->rules.exercise();
         std::vector<size_t> rank(riders.size(),0);
         auto distance2=[&](size_t i) {
@@ -1621,8 +1637,8 @@ class Race final:public TrackScreen {
         const auto lists=lens && lens->photo_lists?CourseScene::View::Photo:
                          split?CourseScene::View::Half:CourseScene::View::Race;
         float aspect=r.w/std::max(1.f,r.h);
-        const bool tuned=riders.size()>6 && !playback && !offer.replay && !offer.demo &&
-                         offer.mode!=Mode::License && !race->rules.disqualify &&
+        const bool tuned=offer.allow_grid_mod && riders.size()>6 && !playback && !offer.replay &&
+                         !offer.demo && offer.mode!=Mode::License && !race->rules.disqualify &&
                          !race->rules.judge.any() && !race->rules.exercise();
 #if GT3R_XR
         HeadsetRide vr;
@@ -1881,6 +1897,7 @@ public:
         // with changed Options and an earlier recording.
         if(offer.mode==Mode::Single || offer.mode==Mode::Duel) {
             auto settings=offer.rules(db->events);
+            settings.allow_grid_mod=offer.allow_grid_mod;
             race->rules.laps=settings.laps;
             race->rules.limits=settings.limits;
             race->rules.wear=std::move(settings.wear);
@@ -2112,8 +2129,9 @@ public:
             dt*=playback->speed();
         }
         accumulated+=dt*60;
-        const bool limited=!playback && ((race->rules.motogp_grid && race->field.bikes.size()>4) ||
-                          (race->field.bikes.size()>6 && !race->rules.disqualify));
+        const bool limited=!playback && offer.allow_grid_mod &&
+                          ((race->rules.motogp_grid && race->field.bikes.size()>4) ||
+                           (race->field.bikes.size()>6 && !race->rules.disqualify));
         const Uint64 steps_start=SDL_GetTicksNS();
         int steps=0;
         defer_skin=true;
@@ -2272,6 +2290,8 @@ ScreenPtr resume_race(App& app) {
     auto saved=std::make_unique<SuspendedRace>(SuspendedRace::load(app,library(app)->events));
     Ride offer;
     static_cast<RidePlan&>(offer)=saved->inputs.plan;
+    // Suspended races only support Quick Race Single/Duel.
+    offer.allow_grid_mod=true;
     return std::make_unique<Race>(app,std::move(offer),std::move(saved));
 }
 
@@ -2292,6 +2312,7 @@ std::unique_ptr<Screen> make_benchmark_race_screen(App& app, BenchmarkSession* r
     offer.replay = std::make_shared<tt::game::RideLog>(tt::game::RideLog::load(db->events, report->config().replay_path));
     if (offer.replay->steps.empty()) throw FormatError("TT benchmark needs a replay with recorded inputs");
     static_cast<tt::game::RidePlan&>(offer) = offer.replay->plan;
+    offer.allow_grid_mod = offer.replay->mod_meta.has_value();
     offer.theater = true;
     auto screen = std::make_unique<tt::game::Race>(app, std::move(offer));
     screen->measure(*report);

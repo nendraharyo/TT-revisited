@@ -82,6 +82,8 @@ class Setup final : public Screen {
         // opened. The event's own laps and transmission take priority.
         auto run=offer;
         race_options(run,*options->state());
+        // Setup is reached only from Quick Race and the host Event creator.
+        run.allow_grid_mod=true;
         run.laps=offer.laps;
         if(custom)run.arcade_penalty=0;
         auto race = ride(app,std::move(run));

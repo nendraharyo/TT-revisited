@@ -193,7 +193,8 @@ Rules Rules::from_event(const tour::Event& event,unsigned flags) {
 Session::Session(const Runway& runway,ByteSpan section,ByteSpan ad,Rules settings):
     data(AiData::parse(ad)),field(runway),rules(settings) {
     // [mod] MotoGP standing start overrides the disc's rolling/entry setup.
-    if(rules.motogp_grid && !rules.disqualify && !rules.exercise() && (!rules.trial || rules.practice)) {
+    if(rules.allow_grid_mod && rules.motogp_grid && !rules.disqualify && !rules.exercise() &&
+       (!rules.trial || rules.practice)) {
         rules.standing=true;
         rules.entry_start=false;
         rules.speed_kmh=0;
@@ -308,7 +309,7 @@ Start Session::start(size_t i,int& crossings,bool& behind) const {
     // player's. Qualifying can put bikes behind the player.
     const size_t player=rules.places.empty()?n-1:size_t(rules.places[0]);
     float offset=float(int(player)-int(place))*spacing;
-    const size_t grid=(rules.online || (rules.standing && rules.motogp_grid))?place:i;
+    const size_t grid=(rules.online || (rules.allow_grid_mod && rules.standing && rules.motogp_grid))?place:i;
     if(rules.players>1 || rules.standing) offset=-float(grid)*4;
     float station=rules.start+offset;
     if(rules.line_start && rules.course_start && rules.disqualify && !rules.standing && rules.approach>0) {
@@ -370,8 +371,8 @@ Start Session::start(size_t i,int& crossings,bool& behind) const {
 }
 
 void Session::rider(size_t i) {
-    const bool ai_ok=!rules.disqualify && !rules.exercise() && !rules.trial &&
-        !rules.school_preview && rules.ai_preset>0;
+    const bool ai_ok=rules.allow_grid_mod && !rules.disqualify && !rules.exercise() &&
+        !rules.trial && !rules.school_preview && rules.ai_preset>0;
     field.bikes[i].ai_preset=cpu[i] && ai_ok?std::clamp(rules.ai_preset,0,4):0;
     field.bikes[i].configure(data,field.lines,cpu[i],rules.driver.read(),rules.course_experience);
 }
@@ -397,7 +398,8 @@ void Session::place_rider(size_t i) {
     // RaceSplitBattle::vf85 returns 1 (33EF98), vs RaceBase's 0.
     // 33AB04 passes it to 36A428 -> 343D40, writing J+3B28.
     seat.reduced=(rules.players==2 && !rules.online) || rules.tandem ||
-        (rules.motogp_grid && mounts.size()>6 && i>=size_t(std::max(1,rules.players)));
+        (rules.allow_grid_mod && rules.motogp_grid && mounts.size()>6 &&
+         i>=size_t(std::max(1,rules.players)));
     seat.riding.tandem=rules.tandem;
     seat.riding.form=bike.start.form;
     seat.riding.height=model.height;
@@ -418,7 +420,7 @@ void Session::move_riders() {
     if(mounts.empty())return;
     // Large-grid tuning: only >6 riders, never judged events. Replay uses
     // the same reduction as the live recording so far CPU riders stay in sync.
-    const bool tuned=mounts.size()>6 && !rules.disqualify &&
+    const bool tuned=rules.allow_grid_mod && mounts.size()>6 && !rules.disqualify &&
                       !rules.judge.any() && !rules.exercise() && !rules.school_preview;
     const auto& focus=field.bikes[0].state.read();
     for(size_t i=0;i<mounts.size();++i) {
@@ -530,14 +532,14 @@ void Session::begin(bool demo) {
         for(size_t i=0;i<n;++i)if(order[i]!=int(i))throw FormatError("Invalid starting order");
     }
     start_lane.clear();
-    if(rules.motogp_grid && rules.standing && !rules.disqualify && !rules.exercise() &&
-       (!rules.trial || rules.practice))
+    if(rules.allow_grid_mod && rules.motogp_grid && rules.standing && !rules.disqualify &&
+       !rules.exercise() && (!rules.trial || rules.practice))
         build_motogp_grid(n);
     // School reuses this session when moving between the menu and race.
     field.ghost_slot=rules.ghost_wheels();
     exercise_demo=demo && rules.exercise();
-    field.mass_start=rules.standing && rules.motogp_grid && !rules.disqualify &&
-        !rules.exercise() && !rules.trial && !demo;
+    field.mass_start=rules.allow_grid_mod && rules.standing && rules.motogp_grid &&
+        !rules.disqualify && !rules.exercise() && !rules.trial && !demo;
     signals={}; // RaceCourse 34A7D0
     splits={};
     fastest={};
@@ -760,7 +762,7 @@ void Session::adjust_pace() {
         // Quick Race has no event pace rows (pace_mode -1), so the stock
         // rubber-band path is a no-op. Every grid slot gets its preset base
         // pace (front fastest), then every chaser stacks a ramp boost on top.
-        if(rules.ai_preset<=0 || rules.disqualify ||
+        if(!rules.allow_grid_mod || rules.ai_preset<=0 || rules.disqualify ||
            rules.exercise() || rules.trial || rules.online) return;
         static constexpr float lead[]{1.00f,1.005f,1.01f,1.015f};
         static constexpr float chase[]{.035f,.04f,.045f,.05f};
@@ -782,7 +784,8 @@ void Session::adjust_pace() {
     }
     const auto scales=rank.pace(rules.pace,rules.pace_mode);
     static constexpr float boost[]{1.02f,1.07f,1.10f,1.14f};
-    const int preset=rules.ai_preset>0?std::clamp(rules.ai_preset,1,4):0;
+    const int preset=rules.allow_grid_mod && rules.ai_preset>0?
+        std::clamp(rules.ai_preset,1,4):0;
     for(int i=0;i<rank.count;++i) {
         F factor=scales.factor[i];
         if(preset && field.bikes[i].ai_preset>0 && factor>F(boost[preset-1]))

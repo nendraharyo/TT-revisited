@@ -52,8 +52,9 @@ void Opening::begin(const Ride& ride,const tour::Events& events,const tt::race::
     type=(ride.split() || ride.online)?rr::StartType::Ten:rr::StartType::Eight;
     int seconds=0;
     // A MotoGP grid always runs its full standing-start hold, even when
-    // the mode's event row carries a rolling or shortened start.
-    if(!(race.rules.motogp_grid && race.rules.standing) && !ride.event.empty())
+    // the mode's event row carries a rolling or shortened start. Career uses the disc row.
+    if(!(ride.allow_grid_mod && race.rules.motogp_grid && race.rules.standing) &&
+       !ride.event.empty())
         rr::row_start(events.event(ride.event).data.bytes,type,seconds);
     // Recorded input owns the length. A recording that starts on
     // the line has no hidden pre-roll to advance during a seek.

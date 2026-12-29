@@ -76,6 +76,8 @@ Ride RaceProjects::make_grid(const menu::RaceRequest& q) {
             out.grid.push_back(rival.model);
         }
     } else throw FormatError("Unrecognized TT race "+q.sequence);
+    // Quick Race (time trial, single race, split battle) only.
+    out.allow_grid_mod=true;
     return out;
 }
 

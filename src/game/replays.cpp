@@ -108,6 +108,8 @@ bool RaceProjects::saved_replay(const std::string& path,gt3r::ByteSpan disc_data
                                              RideLog::decode(db->events,disc_data));
         }
         static_cast<RidePlan&>(r)=r.replay->plan;
+        // TTM1 is only written by Quick Race/Event; old Career files never carry it.
+        r.allow_grid_mod = r.replay && r.replay->mod_meta.has_value();
         r.theater=true;
         r.attract=attracting;
         r.attract_dive=attracting && runtime.game().demonstration.title_phase==2;

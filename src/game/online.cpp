@@ -283,6 +283,7 @@ private:
             Ride run;
             race_options(run, *options_->state());
             run.online = round;
+            run.allow_grid_mod = true;
             run.online_exit = [this](std::string message) { race_error_ = std::move(message); };
             run.track = round->rules.course;
             run.standing = true;

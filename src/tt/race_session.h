@@ -48,6 +48,8 @@ struct Rules {
     // Quick Race AI Skill preset. Zero keeps the stock behaviour everywhere else.
     int ai_preset=0;
     // [mod] MotoGP grid settings, filled from config.ini by Race::mount_field.
+    // Copied from Ride::allow_grid_mod; false keeps Career Mode on vanilla disc rules.
+    bool allow_grid_mod=false;
     bool motogp_grid=false, pole_on_left=true;
     int grid_size=0;
     float row_spacing=9.f, slot_stagger=2.f;
