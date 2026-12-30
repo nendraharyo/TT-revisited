@@ -511,6 +511,24 @@ void TrackEdges::reset(const RoadGround& road,float lap) {
     const size_t n=length>0?size_t(length/step)+1:0;
     cells.assign(n,Sample{});
     budget=0;
+    // Precompute every cell from the road's own checkpoint midpoint. Lazy
+    // per-tick filling depended on who called aim() first, so live sessions,
+    // instant replay and TTM1 playback saw different TrackEdges state.
+    for(size_t i=0;i<n;++i) {
+        auto& c=cells[i];
+        c.ready=true;
+        float at=(float(i)+.5f)*step;
+        if(at>=length) at-=length;
+        gt4r::sim::Vec3 near{},dir{},middle{};
+        float width=0.f;
+        ground->middle_at(at,near,dir);
+        if(ground->track_middle(at,0,near,middle,&width) && width>1.f) {
+            c.valid=true;
+            c.midX=middle.x;
+            c.midZ=middle.z;
+            c.width=width;
+        }
+    }
 }
 
 const TrackEdges::Sample& TrackEdges::sample(float station,float nearX,float nearY,float nearZ) {

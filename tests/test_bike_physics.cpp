@@ -320,6 +320,55 @@ void test_contact() {
     near(segment(r,below,above).triangle,-1,"Back face");
 }
 
+void test_track_edges() {
+    using namespace gt3r;
+    using namespace tt::motion;
+    auto check=[](bool ok,const char* msg){if(!ok)throw std::runtime_error(msg);};
+    gt4r::course::Runway r{};
+    r.length=400.f;r.start_v=0;r.goal_v=0;
+    r.min={-6.f,-1.f,-6.f};r.max={106.f,1.f,106.f};
+    const float corner[4][2]={{0,0},{100,0},{100,100},{0,100}};
+    for(int k=0;k<4;++k) {
+        const float* p0=corner[k], *p1=corner[(k+1)%4];
+        const float dx=(p1[0]-p0[0])/100.f, dz=(p1[1]-p0[1])/100.f;
+        const float rx=-dz, rz=dx;
+        for(int j=0;j<10;++j) {
+            const float x=p0[0]+dx*j*10.f, z=p0[1]+dz*j*10.f;
+            gt4r::course::Runway::Checkpoint c{};
+            c.left={x-rx*6.f,0.f,z-rz*6.f};
+            c.middle={x,0.f,z};
+            c.right={x+rx*6.f,0.f,z+rz*6.f};
+            c.v=float(k*100+j*10);
+            r.checkpoints.push_back(c);
+        }
+        const u16 b=u16(r.vertices.size());
+        r.vertices.push_back({{p0[0]-rx*6.f,0.f,p0[1]-rz*6.f}});
+        r.vertices.push_back({{p0[0]+rx*6.f,0.f,p0[1]+rz*6.f}});
+        r.vertices.push_back({{p1[0]+rx*6.f,0.f,p1[1]+rz*6.f}});
+        r.vertices.push_back({{p1[0]-rx*6.f,0.f,p1[1]-rz*6.f}});
+        r.triangles.push_back({{b,u16(b+1),u16(b+2)},0,0,0});
+        r.triangles.push_back({{b,u16(b+2),u16(b+3)},0,0,0});
+    }
+    gt4r::course::Runway::Cluster cluster;
+    for(u16 i=0;i<r.triangles.size();++i)cluster.triangles.push_back(i);
+    r.clusters.push_back(cluster);
+    const gt4r::sim::RoadGround ground(r);
+    TrackEdges a,b;
+    a.reset(ground,r.length);
+    check(a.cells.size()==101,"TrackEdges cell count");
+    int valid=0;
+    for(const auto& c:a.cells){check(c.ready,"TrackEdges eager fill");if(c.valid)++valid;}
+    check(valid>80,"TrackEdges valid cells");
+    b.reset(ground,r.length);
+    for(size_t i=0;i<a.cells.size();++i) {
+        const auto& x=a.cells[i];const auto& y=b.cells[i];
+        check(x.midX==y.midX && x.midZ==y.midZ && x.width==y.width,"TrackEdges reset determinism");
+    }
+    const auto& s=a.sample(5.f,0.f,0.f,0.f);
+    check(s.ready && s.valid && s.width>11.f && s.width<13.f,"TrackEdges sample");
+    check(a.sample(397.f,0.f,0.f,0.f).valid,"TrackEdges wrapped sample");
+}
+
 void test_meter() {
     using namespace gt3r;
     using namespace tt::motion;
@@ -817,6 +866,7 @@ int main() {
         test_director();
         test_meter();
         test_contact();
+        test_track_edges();
         test_input();
         test_timing();
         test_driver();

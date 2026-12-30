@@ -467,10 +467,14 @@ void Session::build_custom_grid(size_t n) {
         out={x,h,-y};
         return true;
     };
-    // Anchor position and heading strictly on the official racing line. Lateral
-    // probes stop at the first height, surface, pit or wall break so a nearby
-    // neighbouring circuit (Nurburgring GP) can never capture the grid.
-    auto center=[&](float s, Vec3& mid, Vec3& dir, float& half) {
+    // P_line and its tangent are only the probe origin and forward heading.
+    // The row centre comes from the real road edges so a racing line that
+    // hugs one side of a straight can no longer pull the grid off-centre.
+    struct Edges {
+        float left=0.f, right=0.f;
+        bool ok=false;
+    };
+    auto center=[&](float s, Vec3& mid, Vec3& dir, Edges& edges) {
         Vec3 p{}, ahead{}, behind{};
         const bool ok=pt(s,p);
         pt(s+2.f,ahead);
@@ -482,13 +486,13 @@ void Session::build_custom_grid(size_t n) {
         if(ok && field.ground.at_place(p,base)) p.y=base.point.y;
         else base.point=p;
         const Vec3 right={-dir.z,0.f,dir.x};
-        auto side=[&](float sign) {
+        auto side=[&](float sign,float limit) {
             float good=0.f;
-            for(float d=0.5f;d<=7.5f;d+=0.5f) {
+            for(float d=0.5f;d<=limit;d+=0.5f) {
                 Vec3 q={p.x+right.x*sign*d,p.y,p.z+right.z*sign*d};
                 gt4r::sim::GroundHit hit{};
                 decltype(field.ground)::WallHit wall{};
-                if(!field.ground.at_place(q,hit) || std::fabs(hit.point.y-base.point.y)>0.5f ||
+                if(!field.ground.at_place(q,hit) || std::fabs(hit.point.y-base.point.y)>0.45f ||
                    hit.material!=base.material || ((hit.flags^base.flags)&1) ||
                    field.ground.nearest_wall(q,0.25f,wall))
                     break;
@@ -496,26 +500,63 @@ void Session::build_custom_grid(size_t n) {
             }
             return good;
         };
-        const float left=side(-1.f), right_d=side(1.f);
-        mid=p;
-        half=(left>0.f && right_d>0.f)?std::min(left,right_d):std::max(left,right_d);
+        // 14 m per side, but never more than 18 m of road in total. The
+        // height/material/pit/wall stops keep Nurburgring GP's neighbouring
+        // branch from ever being sampled.
+        const float left_d=side(-1.f,14.f);
+        const float right_d=side(1.f,std::min(14.f,std::max(0.f,18.f-left_d)));
+        edges.left=-left_d;
+        edges.right=right_d;
+        edges.ok=left_d>0.f && right_d>0.f;
+        const float offset=edges.ok?0.5f*(edges.left+edges.right):0.f;
+        mid={p.x+right.x*offset,p.y,p.z+right.z*offset};
+    };
+    constexpr float edge_margin=1.5f;
+    auto usable_of=[&](const Edges& e) {
+        return std::max(0.f,(e.right-e.left)-2.f*edge_margin);
     };
     Vec3 pole,dir;
-    float pole_half=0.f;
-    center(rules.start-4.5f,pole,dir,pole_half);
-    const float pole_safe=std::max(0.f,pole_half-1.2f);
-    const float max_lane=std::min(2.4f,pole_safe);
+    Edges pole_edges;
+    center(rules.start-4.5f,pole,dir,pole_edges);
     size_t slot=0,row=0;
+    float prev_offset=0.f, prev_usable=usable_of(pole_edges);
+    bool have_prev=pole_edges.ok;
+    if(pole_edges.ok) prev_offset=0.5f*(pole_edges.left+pole_edges.right);
     while(slot<n) {
         const float row_station=rules.start-4.5f-float(row)*rules.row_spacing;
         Vec3 mid,d;
-        float row_half=0.f;
-        center(row_station,mid,d,row_half);
-        const float row_safe=std::max(0.f,row_half-1.2f);
-        const int cols=row_safe>=2.1f?3:(row_safe>=0.6f?2:1);
-        const float lane=std::min(max_lane,row_safe);
-        const float row_lane=cols==3?lane:cols==2?std::min(2.0f,lane):0.f;
+        Edges edges;
+        center(row_station,mid,d,edges);
+        float offset=edges.ok?0.5f*(edges.left+edges.right):0.f;
+        float usable=usable_of(edges);
         const Vec3 right={-d.z,0.f,d.x};
+        if(edges.ok) {
+            // Continuity guard against the previous P_center, not line 6.
+            if(have_prev && std::fabs(offset-prev_offset)>4.f) {
+                offset=prev_offset;
+                usable=prev_usable;
+                mid={mid.x+(right.x*(offset-(0.5f*(edges.left+edges.right)))),
+                     mid.y,
+                     mid.z+(right.z*(offset-(0.5f*(edges.left+edges.right))))};
+            }
+            prev_offset=offset;
+            prev_usable=usable;
+            have_prev=true;
+        } else if(have_prev) {
+            // A failed/partial probe keeps the previous centre so the row
+            // stays straight in the middle, never snapping back to line 6.
+            offset=prev_offset;
+            usable=prev_usable;
+            mid={mid.x+right.x*offset,mid.y,mid.z+right.z*offset};
+        } else {
+            usable=0.f;
+            have_prev=false;
+        }
+        if(edges.ok && usable<=0.f) prev_usable=0.f;
+        const int cols=usable>=5.2f?3:(usable>=0.8f?2:1);
+        float row_lane=0.f;
+        if(cols==3) row_lane=std::min(std::clamp(usable*0.42f,2.2f,3.6f),usable*0.5f);
+        else if(cols==2) row_lane=std::min(std::clamp(usable*0.30f,1.4f,2.5f),usable*0.5f);
         for(int c=0;c<cols && slot<n;++c,++slot) {
             float off=0.f;
             if(cols==3) off=c==0?-row_lane:c==2?row_lane:0.f;

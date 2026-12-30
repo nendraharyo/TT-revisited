@@ -836,9 +836,11 @@ void replay(const gt3r::Volume& volume,db::SpecDb& db,const std::vector<db::CarE
         if(auto* file=volume.find(path))return volume.read(*file);
         return std::nullopt;
     });
-    for(auto [mode,held]:{std::pair{Mode::License,false},std::pair{Mode::License,true},
-                          std::pair{Mode::Battle,false},std::pair{Mode::Battle,true},std::pair{Mode::Single,false},
-                          std::pair{Mode::TimeTrial,false},std::pair{Mode::Championship,false}}) {
+    struct ReplayCase {Mode mode; bool held; int grid;};
+    for(auto [mode,held,grid_kind]:{ReplayCase{Mode::License,false,0},ReplayCase{Mode::License,true,0},
+                          ReplayCase{Mode::Battle,false,0},ReplayCase{Mode::Battle,true,0},ReplayCase{Mode::Single,false,0},
+                          ReplayCase{Mode::TimeTrial,false,0},ReplayCase{Mode::Championship,false,0},
+                          ReplayCase{Mode::Single,false,1},ReplayCase{Mode::Single,true,2}}) {
         RideLog log;
         auto& plan=log.plan;
         plan.mode=mode;
@@ -873,11 +875,24 @@ void replay(const gt3r::Volume& volume,db::SpecDb& db,const std::vector<db::CarE
             plan.arcade={2,4,3,10,-5,0};
         }else if(mode==Mode::Single) {
             plan.grid={"ttya0030","ttho0035","ttka0017"};
+            if(grid_kind) {
+                plan.grid={"ttya0030","ttho0035","ttka0017","ttya0030","ttho0035"};
+                plan.custom_grid=true;
+                plan.standing=grid_kind==2;
+            }
             plan.arcade_penalty=1;
             plan.tire_damage=2;
         }
         Circuit track(volume,plan.track);
-        Session race(track.runway,track.section,track.ad,plan.rules(events));
+        auto live_rules=plan.rules(events);
+        if(grid_kind) {
+            live_rules.allow_grid_mod=true;
+            live_rules.ai_preset=2;
+            live_rules.start_type=grid_kind;
+        }
+        Session race(track.runway,track.section,track.ad,live_rules);
+        if(grid_kind)
+            log.mod_meta=ModMeta{2,true,true,grid_kind,5.f,2.f};
         auto file=course::CourseFile::parse(track.data);
         auto objects=gt4r::race::Gadgets::parse(file.section(track.data,47),track.section,race.rules.section);
         race.obstacles(objects);
@@ -920,6 +935,28 @@ void replay(const gt3r::Volume& volume,db::SpecDb& db,const std::vector<db::CarE
             plan.controls(race.field.bikes[1].start,1);
         }
         race.begin();
+        if(grid_kind) {
+            check(race.field.bikes.size()==6,"Custom grid size");
+            const int cols=std::fabs(race.field.bikes[1].start.lane)<.1f?3:2;
+            check(cols==2 || cols==3,"Custom grid columns");
+            for(size_t i=0;i<race.field.bikes.size();++i) {
+                const auto& st=race.field.bikes[i].start;
+                check(std::fabs(st.lane)<=3.6001f,"Grid lane outside usable width");
+                if(i>=size_t(cols))
+                    check(std::fabs(st.lane-race.field.bikes[i-cols].start.lane)<.001f,"Grid lane columns unequal");
+            }
+            check(std::fabs(race.field.bikes[0].start.lane-race.field.bikes[cols-1].start.lane)>.001f,
+                  "Wide grid not used");
+            const auto& p0=race.field.bikes[0].start;
+            const float fx=std::sin(p0.heading),fz=std::cos(p0.heading);
+            float max_lane=0.f;
+            for(size_t i=0;i<race.field.bikes.size();++i) {
+                const auto& st=race.field.bikes[i].start;
+                max_lane=std::max(max_lane,std::fabs(st.lane));
+                if(i)check((st.x-p0.x)*fx+(st.z-p0.z)*fz>=-.001f,"Player is not last on grid");
+            }
+            check(max_lane>=(cols==3?2.2f:1.4f)-.001f,"Grid lateral spacing too narrow");
+        }
         const bool europe=events.release.zone=="EU";
         if(test && !held)cone_rewind(race,europe);
         if(mode==Mode::Single)grid_state(race,europe);
@@ -1122,7 +1159,21 @@ void replay(const gt3r::Volume& volume,db::SpecDb& db,const std::vector<db::CarE
                       "Playback diverged for slot "+std::to_string(j));
             }
         };
-        race.begin();
+        if(grid_kind) {
+            // Play back like Theater/instant replay: apply TTM1 metadata and
+            // rebuild the grid from scratch before tick 0.
+            race.rules.playback=true;
+            race.rules.allow_grid_mod=true;
+            const auto& m=*loaded.mod_meta;
+            race.rules.ai_preset=m.ai_preset;
+            race.rules.custom_grid=m.start_type>0;
+            race.rules.start_type=m.start_type;
+            race.rules.standing=m.start_type==2;
+            race.rules.pole_on_left=m.pole_on_left;
+            race.rules.row_spacing=m.row_spacing;
+            race.rules.slot_stagger=m.slot_stagger;
+            loaded.begin_playback(race);
+        } else race.begin();
         while(race.field.steps<880)check(loaded.play(race),"Early EOF");
         auto half=race.capture();
         while(loaded.play(race)){}
