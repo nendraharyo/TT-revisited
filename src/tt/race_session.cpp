@@ -556,6 +556,8 @@ void Session::begin(bool demo) {
     exercise_demo=demo && rules.exercise();
     field.mass_start=rules.allow_grid_mod && rules.custom_grid &&
         !rules.disqualify && !rules.exercise() && !rules.trial && !demo;
+    grid_order=rules.allow_grid_mod && rules.custom_grid && !rules.online &&
+        !rules.disqualify && !rules.exercise() && (!rules.trial || rules.practice);
     signals={}; // RaceCourse 34A7D0
     splits={};
     fastest={};
@@ -748,7 +750,18 @@ u32 Session::lap_time(size_t i) const {
 
 void Session::order() {
     for(size_t i=0;i<entries.size();++i)rank.riders[i]=timing::Rider::read(field.bikes[i].state.read());
-    if(rules.practice) {
+    if(grid_order) {
+        // Behind a start line near the course origin the wrapped station reads
+        // near track length, which would sort the rear grid slot as the leader.
+        if(span(field.bikes[0].state.read()(0x4c4).host(),rules.start)>=0.f) grid_order=false;
+    }
+    if(grid_order) {
+        const int n=int(entries.size());
+        for(int i=0;i<n;++i) {
+            const int place=rules.places.empty()?(i?i-1:n-1):int(rules.places.at(size_t(i)));
+            rank.order[place]=i;
+        }
+    } else if(rules.practice) {
         // 3A26F8 / 305C78. The normal lap-and-distance ordering
         // reverses two practice riders straddling a timing gate.
         auto best=[&](int i){return field.bikes[i].state.read().word(0x634);};

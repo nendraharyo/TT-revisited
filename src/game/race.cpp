@@ -1884,6 +1884,14 @@ public:
             refresh_controls(true);
             return restart();
         }
+        if(next.standing!=offer.standing || next.custom_grid!=offer.custom_grid) {
+            // The grid type is baked into the session in its constructor.
+            playback.reset();
+            offer=next;
+            mount_field(host);
+            refresh_controls(true);
+            return restart();
+        }
         for(size_t i=0;i<list.size();++i) {
             if(next.event_setup==offer.event_setup && next.demo==offer.demo &&
                (i?next.arcade.other==offer.arcade.other:next.tune==offer.tune && next.arcade==offer.arcade))continue;

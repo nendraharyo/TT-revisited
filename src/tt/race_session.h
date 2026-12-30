@@ -192,6 +192,7 @@ public:
     SignalBoard signals;
     std::vector<Entry> entries;
     std::vector<bool> cpu;
+    bool grid_order=false; // keep the authored grid order until the human crosses the line
     bool done=false; // player classified, even while the field continues
     int winner=-1;
     // ResultArcade starts a 480-step recording countdown on the frame
